@@ -10,6 +10,7 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4?style=flat-square&labelColor=141412)](https://github.com/R16-Code/Gestry/releases/latest)
 [![Stack](https://img.shields.io/badge/built%20with-Tauri%20v2%20%2B%20React%2019%20%2B%20Rust-39FF88?style=flat-square&labelColor=141412)](#tech-stack)
 [![Privacy](https://img.shields.io/badge/camera-100%25%20local%20offline-FFB800?style=flat-square&labelColor=141412)](#privasi--keamanan)
+[![License: MIT](https://img.shields.io/badge/license-MIT-F5F2EB?style=flat-square&labelColor=141412)](LICENSE)
 
 [**Website Resmi**](https://gestry.vercel.app) · [**Unduh Windows (.exe)**](https://github.com/R16-Code/Gestry/releases/latest) · [**Tonton Demo**](#demo) · [**Laporkan Bug**](https://github.com/R16-Code/Gestry/issues)
 
@@ -19,22 +20,17 @@
 
 **Gestry** adalah aplikasi pendamping desktop ringan (`2.31 MB`) bergaya **Dark Neo-Brutalist** yang menghadirkan **Dynamic Island adaptif** di layar Windows Anda. Kontrol media dari tangan tanpa menyentuh keyboard, buka paket aplikasi kerja dalam satu klik, lindungi privasi layar saat ada yang mengintip, dan simpan file penting lewat drag-and-drop—dengan seluruh pemrosesan kamera **100% lokal di perangkat**.
 
-> [!NOTE]
-> Jika Anda men-deploy landing page di folder `website/` ke domain Vercel lain, perbarui tautan **Website Resmi** di atas agar mengarah ke URL live milik Anda.
-
 ---
 
 ## Demo
 
 <div align="center">
 
-[![Tonton Video Demo Gestry](docs/demo-preview.png)](https://github.com/R16-Code/Gestry/raw/main/website/public/demo.mp4)
+<img src="docs/demo-preview.png" alt="Pratinjau Gestry untuk Windows" width="100%" />
 
-*Klik gambar di atas untuk memutar / mengunduh video demo `demo.mp4` (1080p, 32 detik), atau kunjungi [Website Resmi Gestry](https://gestry.vercel.app#demo).*
+*Tonton video demo interaktifnya langsung di [Website Resmi Gestry](https://gestry.vercel.app/#demo).*
 
 </div>
-
-<!-- Opsional: Untuk menampilkan pemutar video inline langsung di GitHub README, edit file ini di browser GitHub lalu drag-and-drop file demo.mp4 ke editor dan ganti blok gambar di atas dengan URL https://github.com/user-attachments/assets/... yang dihasilkan. -->
 
 ---
 
@@ -138,6 +134,12 @@ npm install
 npm run dev
 npm run build
 ```
+
+---
+
+## Lisensi
+
+Proyek ini dilisensikan di bawah [MIT License](LICENSE).
 
 ---
 
