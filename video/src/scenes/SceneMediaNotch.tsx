@@ -169,7 +169,7 @@ export const SceneMediaNotch: React.FC = () => {
           { label: 'Kamera ON', bg: '#1E1E1B', border: COLORS.borderSubtle, color: COLORS.ink },
           { label: 'Gestur: ON', bg: '#10291B', border: COLORS.good, color: COLORS.good },
           { label: 'Peek Guard', bg: '#2B2109', border: COLORS.warn, color: COLORS.warn },
-          { label: 'Lampu Layar', bg: '#181815', border: COLORS.borderSubtle, color: COLORS.ink },
+          { label: 'Mode Kerja', bg: '#1A1D0A', border: COLORS.volt, color: COLORS.volt },
         ].map((b) => (
           <div
             key={b.label}

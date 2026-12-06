@@ -28,7 +28,7 @@ export const SceneClosing: React.FC = () => {
   const advantages = [
     { label: '100% Kamera Lokal', delay: 8 },
     { label: 'Asisten AI (BYOK / Offline)', delay: 17 },
-    { label: 'Ringan 2.27 MB (Tauri v2)', delay: 26 },
+    { label: 'Ringan 2.31 MB (Tauri v2)', delay: 26 },
   ];
 
   return (

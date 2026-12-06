@@ -13,7 +13,7 @@ export const ScenePrivacyLight: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
-  const isLightPhase = frame >= 76;
+  const isModePhase = frame >= 76;
   const peekDetected = frame >= 18 && frame < 76;
   const curtainOpen = frame >= 24 && frame < 76;
 
@@ -24,7 +24,7 @@ export const ScenePrivacyLight: React.FC = () => {
       })
     : 0;
 
-  const lightStrength = isLightPhase
+  const modeStrength = isModePhase
     ? spring({ frame: frame - 76, fps, config: { damping: 18, stiffness: 120 } })
     : 0;
 
@@ -33,8 +33,8 @@ export const ScenePrivacyLight: React.FC = () => {
     extrapolateRight: 'clamp',
   });
 
-  const notchHeadline = isLightPhase
-    ? 'LAMPU LAYAR AKTIF'
+  const notchHeadline = isModePhase
+    ? 'MODE KERJA · 3 APP DIBUKA'
     : peekDetected
       ? 'ADA ORANG MENGINTIP!'
       : 'PEEK GUARD AKTIF';
@@ -44,30 +44,17 @@ export const ScenePrivacyLight: React.FC = () => {
       <div style={{ width: '100%', height: '100%', opacity: fadeOut }}>
         <TopDynamicIsland
           headline={notchHeadline}
-          eyeMode={isLightPhase ? 'idle' : peekDetected ? 'peek' : 'idle'}
+          eyeMode={isModePhase ? 'happy' : peekDetected ? 'peek' : 'idle'}
           gazeX={peekDetected ? 1 : 0}
           width={560}
           scale={1.15}
-          borderColor={isLightPhase ? COLORS.volt : peekDetected ? COLORS.danger : COLORS.warn}
-          headlineColor={isLightPhase ? COLORS.volt : peekDetected ? COLORS.danger : COLORS.ink}
-          dotColor={isLightPhase ? COLORS.volt : peekDetected ? COLORS.danger : COLORS.warn}
+          borderColor={isModePhase ? COLORS.volt : peekDetected ? COLORS.danger : COLORS.warn}
+          headlineColor={isModePhase ? COLORS.volt : peekDetected ? COLORS.danger : COLORS.ink}
+          dotColor={isModePhase ? COLORS.good : peekDetected ? COLORS.danger : COLORS.warn}
         />
 
-        {/* Warm Screen Light Overlay Glow (Part B) */}
-        {lightStrength > 0.02 && (
-          <div
-            style={{
-              position: 'absolute',
-              inset: 0,
-              pointerEvents: 'none',
-              zIndex: 30,
-              boxShadow: `inset 0 0 0 ${Math.round(36 * lightStrength)}px rgba(255, 243, 222, 0.92), inset 0 0 130px ${Math.round(62 * lightStrength)}px rgba(255, 232, 188, 0.85)`,
-            }}
-          />
-        )}
-
         {/* Peek Guard Radar + Curtain (Part A) */}
-        {!isLightPhase && (
+        {!isModePhase && (
           <div
             style={{
               position: 'absolute',
@@ -216,8 +203,8 @@ export const ScenePrivacyLight: React.FC = () => {
           </div>
         )}
 
-        {/* Part B: Lampu Layar */}
-        {isLightPhase && (
+        {/* Part B: Mode Aktivitas (Multi-App) + TWS & Wi-Fi */}
+        {isModePhase && (
           <div
             style={{
               position: 'absolute',
@@ -226,12 +213,13 @@ export const ScenePrivacyLight: React.FC = () => {
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              padding: '0 180px',
+              padding: '0 160px',
               textAlign: 'center',
-              opacity: lightStrength,
+              opacity: modeStrength,
+              transform: `translateY(${interpolate(modeStrength, [0, 1], [18, 0])}px)`,
             }}
           >
-            <SceneBadge step="04" title="LAMPU LAYAR TEMBUS KLIK" />
+            <SceneBadge step="04" title="MODE AKTIVITAS · MULTI-APP & TWS" />
             <h2
               style={{
                 marginTop: 26,
@@ -242,16 +230,18 @@ export const ScenePrivacyLight: React.FC = () => {
                 letterSpacing: '-0.025em',
               }}
             >
-              CAHAYA HANGAT DI TEPI LAYAR UNTUK VIDEO CALL.
+              BUKA PAKET APLIKASI KERJA DALAM 1 KLIK.
             </h2>
-            <p style={{ margin: 0, fontSize: 24, color: COLORS.muted, maxWidth: 880, lineHeight: 1.45 }}>
-              Berpendar merata di keempat sisi monitor penuh tanpa menghalangi klik mouse. Pilih
-              warna Hangat atau Putih serta atur kecerahannya kapan saja.
+            <p style={{ margin: 0, fontSize: 24, color: COLORS.muted, maxWidth: 920, lineHeight: 1.45 }}>
+              Jalankan WhatsApp, Antigravity, Chrome, Timer Fokus, dan Peek Guard sekaligus—lengkap
+              dengan notifikasi TWS Bluetooth &amp; Wi-Fi Windows.
             </p>
             <div
               style={{
                 marginTop: 30,
                 display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'center',
                 gap: 14,
                 fontFamily: FONT_MONO,
                 fontSize: 16,
@@ -267,18 +257,29 @@ export const ScenePrivacyLight: React.FC = () => {
                   border: `2px solid ${COLORS.chalk}`,
                 }}
               >
-                TONE: HANGAT #FFF3DE
+                WHATSAPP · ANTIGRAVITY · CHROME
+              </span>
+              <span
+                style={{
+                  padding: '10px 18px',
+                  borderRadius: 6,
+                  backgroundColor: '#10291B',
+                  color: COLORS.good,
+                  border: `2px solid ${COLORS.good}`,
+                }}
+              >
+                TWS &amp; WI-FI REAL-TIME
               </span>
               <span
                 style={{
                   padding: '10px 18px',
                   borderRadius: 6,
                   backgroundColor: COLORS.bgCard,
-                  color: COLORS.good,
+                  color: COLORS.ink,
                   border: `2px solid ${COLORS.borderSubtle}`,
                 }}
               >
-                TEMBUS KLIK · KECERAHAN 85%
+                AUTO-PEEK · ALT+G
               </span>
             </div>
           </div>

@@ -82,9 +82,9 @@ const DEMO_CHAPTERS = [
   },
   {
     time: '00:21',
-    title: 'Peek Guard Anti-Intip & Lampu Layar',
-    detail: 'Tirai pengaman otomatis saat terdeteksi wajah kedua di belakangmu plus penerangan tepi layar tembus klik.',
-    tag: 'PRIVACY + LIGHT',
+    title: 'Peek Guard Anti-Intip & Mode Aktivitas Multi-App',
+    detail: 'Tirai pengaman otomatis saat terdeteksi wajah kedua, peluncuran paket aplikasi kerja 1 klik (WhatsApp, Antigravity, Chrome), serta notifikasi TWS & Wi-Fi Windows.',
+    tag: 'PRIVACY + MODE',
   },
 ];
 
@@ -409,7 +409,7 @@ export default function App() {
                     Menyesuaikan aktivitasmu di tepi atas layar
                   </h3>
                   <p className="text-xs sm:text-sm text-[#B5B0A4] leading-relaxed max-w-xl">
-                    Otomatis berganti menampilkan film/lagu yang diputar, hitung mundur timer, atau status deteksi tangan. Klik kapan saja untuk membuka 4 tab ringkas tanpa scrollbar.
+                    Otomatis berganti menampilkan film/lagu, hitung mundur timer, atau status gestur tangan. Mendukung Auto-Peek Slim mode, 3 posisi layar, serta shortcut global Alt + G agar tidak menutupi tab browser.
                   </p>
                 </div>
 
@@ -475,7 +475,7 @@ export default function App() {
             <div className="border border-[#272723] rounded-[6px] bg-[#10100E] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[#272723]">
               <div className="p-5 space-y-3">
                 <span className="font-mono-num text-[11px] font-bold text-[#39FF88]">
-                  03 / MEDIA SMTC
+                  03 / MEDIA SMTC &amp; STATUS WINDOWS
                 </span>
                 <div className="flex flex-wrap gap-1.5 font-mono-num text-[10px] font-bold">
                   <span className="px-2 py-0.5 rounded-[2px] bg-[#10291B] text-[#39FF88] border border-[#39FF88]/40">
@@ -485,17 +485,17 @@ export default function App() {
                     CHROME
                   </span>
                   <span className="px-2 py-0.5 rounded-[2px] bg-[#181815] text-[#F5F2EB] border border-[#2C2C27]">
-                    VLC
+                    TWS · WI-FI
                   </span>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Membaca langsung judul media yang sedang diputar di Windows beserta kontrol Play/Pause/Next tanpa akun Premium.
+                  Deteksi otomatis media aktif Windows SMTC (Spotify, Chrome, VLC) tanpa login, plus notifikasi real-time saat TWS Bluetooth tersambung atau Wi-Fi berubah.
                 </p>
               </div>
 
               <div className="p-5 space-y-3">
                 <span className="font-mono-num text-[11px] font-bold text-[#D4FF00]">
-                  04 / TIMER &amp; SHELF
+                  04 / TIMER, WATCHDOG &amp; SHELF
                 </span>
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono-num text-xl font-extrabold text-[#D4FF00]">25:00</span>
@@ -506,24 +506,24 @@ export default function App() {
                   </div>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Timer kustom langsung di notch plus Drop Shelf untuk menyimpan link atau catatan cepat lewat drag-and-drop.
+                  Timer Fokus kustom plus Focus Watchdog anti-distraksi dan Drop Shelf untuk drag-and-drop file serta foto langsung dari File Explorer.
                 </p>
               </div>
 
               <div className="p-5 space-y-3">
                 <span className="font-mono-num text-[11px] font-bold text-[#FFB800]">
-                  05 / PRIVASI &amp; CAHAYA
+                  05 / MODE AKTIVITAS &amp; PEEK GUARD
                 </span>
                 <div className="flex items-center gap-1.5 font-mono-num text-[10px] font-bold">
+                  <span className="px-2 py-0.5 rounded-[2px] border border-[#D4FF00] bg-[#1A1D0A] text-[#D4FF00]">
+                    MODE AKTIVITAS
+                  </span>
                   <span className="px-2 py-0.5 rounded-[2px] border border-[#FF4D2E] bg-[#2E1510] text-[#FF4D2E]">
                     PEEK GUARD
                   </span>
-                  <span className="px-2 py-0.5 rounded-[2px] border border-[#FFF3DE] bg-[#FFF3DE]/10 text-[#FFF3DE]">
-                    LAMPU LAYAR
-                  </span>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Kunci layar instan saat ada orang mengintip serta Lampu Layar tepi monitor yang bisa diatur kecerahannya sebelum video call.
+                  Buka paket aplikasi kerja (WhatsApp, Antigravity, Chrome, Word) dalam 1 klik lewat Windows AppsFolder, opsional Timer &amp; tirai anti-intip otomatis.
                 </p>
               </div>
 
@@ -539,7 +539,7 @@ export default function App() {
                   </span>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Jalankan perintah bahasa natural dengan API Key gratis milikmu sendiri atau parser offline tanpa internet.
+                  Jalankan perintah bahasa natural (Gemini deteksi model otomatis, Groq, atau parser offline) untuk membuka aplikasi, Mode Aktivitas, timer, dan kontrol media.
                 </p>
               </div>
             </div>
@@ -573,7 +573,7 @@ export default function App() {
               </div>
               <div className="brutal-panel p-5 space-y-2">
                 <p className="font-mono-num text-xs font-bold text-[#FFB800]">03 / TAURI V2 + RUST</p>
-                <h3 className="text-base font-extrabold">Installer Ringan 2.26 MB</h3>
+                <h3 className="text-base font-extrabold">Installer Ringan {RELEASE_CONFIG.windowsSizeLabel}</h3>
                 <p className="text-xs sm:text-sm text-[#B5B0A4] leading-relaxed">
                   Memakai WebView2 bawaan Windows dan backend Rust untuk membaca Windows SMTC serta mengatur volume sistem secara native.
                 </p>
