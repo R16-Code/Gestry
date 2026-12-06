@@ -3,8 +3,18 @@ import type { CompanionState } from '../core/types';
 
 export type EyeMood = CompanionState;
 
+export type EyeEventReaction =
+  | 'charging'
+  | 'battery_unplug'
+  | 'battery_low'
+  | 'bluetooth'
+  | 'wifi_on'
+  | 'wifi_off'
+  | 'volume';
+
 interface GestryEyesProps {
   mood: EyeMood;
+  eventReaction?: EyeEventReaction | null;
   gazeX?: number;
   gazeY?: number;
   peekDirection?: number;
@@ -20,6 +30,7 @@ interface GestryEyesProps {
 
 export function GestryEyes({
   mood,
+  eventReaction = null,
   gazeX = 0,
   gazeY = 0,
   peekDirection = 1,
@@ -46,6 +57,7 @@ export function GestryEyes({
     mood === 'focus_break' ||
     mood === 'gesture' ||
     isDragHover ||
+    Boolean(eventReaction) ||
     pokeReaction !== null;
 
   // Smooth 2-step blink + occasional double blink
@@ -113,6 +125,7 @@ export function GestryEyes({
     !isDragHover &&
     !isThinking &&
     !handDetected &&
+    !eventReaction &&
     pokeReaction === null;
 
   useEffect(() => {
@@ -160,6 +173,7 @@ export function GestryEyes({
     mood === 'gesture' ||
     mood === 'focus_break' ||
     isDragHover ||
+    Boolean(eventReaction) ||
     pokeReaction !== null;
 
   useEffect(() => {
@@ -287,6 +301,135 @@ export function GestryEyes({
             {renderSolidBlock(13, 5, 23, 26, 6, '#D4FF00', { glint: true, doubleGlint: true })}
             {renderSolidBlock(48, 5, 23, 26, 6, '#D4FF00', { glint: true, doubleGlint: true })}
           </g>
+        </g>
+      );
+    }
+
+    // Distinct animated expressions for OS events (charger, battery, Bluetooth/TWS, Wi-Fi, volume)
+    if (eventReaction === 'charging') {
+      const bounce = animTick % 2 === 1 ? -2 : 0;
+      const boltPulse = animTick % 2 === 0 ? 1 : 0.72;
+      return (
+        <g style={{ filter: 'drop-shadow(0 0 3px rgba(212, 255, 0, 0.5))' }}>
+          <g transform={`translate(0, ${bounce})`}>
+            <path
+              d="M 11 23 Q 21 8 31 23"
+              stroke="#D4FF00"
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              fill="none"
+            />
+            <path
+              d="M 53 23 Q 63 8 73 23"
+              stroke="#D4FF00"
+              strokeWidth={4.5}
+              strokeLinecap="round"
+              fill="none"
+            />
+          </g>
+          <polygon
+            points="44,4 36,18 42,18 39,31 49,15 43,15"
+            fill="#39FF88"
+            opacity={boltPulse}
+          />
+        </g>
+      );
+    }
+
+    if (eventReaction === 'battery_unplug') {
+      const droop = animTick % 2 === 1 ? 1.5 : 0;
+      return (
+        <g style={{ filter: 'drop-shadow(0 0 2.5px rgba(255, 184, 0, 0.4))' }}>
+          <g transform={`translate(0, ${droop})`}>
+            {renderSolidBlock(14, 11, 22, 16, 4.5, '#FFB800', { glint: true })}
+            {renderSolidBlock(48, 11, 22, 16, 4.5, '#FFB800', { glint: true })}
+            {/* Concerned / surprised outer-slanted brows */}
+            <polygon points="12,11 36,5 36,9 12,15" fill="#0B0B0A" />
+            <polygon points="72,11 48,5 48,9 72,15" fill="#0B0B0A" />
+          </g>
+        </g>
+      );
+    }
+
+    if (eventReaction === 'battery_low') {
+      const blinkWarn = animTick % 2 === 0 ? 1 : 0.35;
+      return (
+        <g style={{ filter: 'drop-shadow(0 0 2.5px rgba(255, 77, 46, 0.45))' }}>
+          {/* Heavy sleepy squinted bars */}
+          <rect x={13} y={17} width={22} height={7} rx={3} fill="#FF4D2E" />
+          <rect x={49} y={17} width={22} height={7} rx={3} fill="#FF4D2E" />
+          <polygon points="12,11 36,15 36,18 12,14" fill="#FFB800" />
+          <polygon points="72,11 48,15 48,18 72,14" fill="#FFB800" />
+          <circle cx={42} cy={8} r={2.8} fill="#FF4D2E" opacity={blinkWarn} />
+        </g>
+      );
+    }
+
+    if (eventReaction === 'bluetooth') {
+      const wave1 = animTick % 2 === 0 ? 0.95 : 0.4;
+      const wave2 = animTick % 2 === 1 ? 0.95 : 0.35;
+      return (
+        <g style={{ filter: 'drop-shadow(0 0 3px rgba(57, 255, 136, 0.45))' }}>
+          <path
+            d="M 16 23 Q 25 9 34 23"
+            stroke="#39FF88"
+            strokeWidth={4.2}
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M 50 23 Q 59 9 68 23"
+            stroke="#39FF88"
+            strokeWidth={4.2}
+            strokeLinecap="round"
+            fill="none"
+          />
+          {/* Animated TWS / Bluetooth sound wave arcs */}
+          <path d="M 9 11 Q 4 18 9 25" stroke="#39FF88" strokeWidth={2.2} strokeLinecap="round" fill="none" opacity={wave1} />
+          <path d="M 4 8 Q -2 18 4 28" stroke="#D4FF00" strokeWidth={2} strokeLinecap="round" fill="none" opacity={wave2} />
+          <path d="M 75 11 Q 80 18 75 25" stroke="#39FF88" strokeWidth={2.2} strokeLinecap="round" fill="none" opacity={wave1} />
+          <path d="M 80 8 Q 86 18 80 28" stroke="#D4FF00" strokeWidth={2} strokeLinecap="round" fill="none" opacity={wave2} />
+        </g>
+      );
+    }
+
+    if (eventReaction === 'wifi_on') {
+      const pulseInner = animTick % 3 !== 0 ? 0.95 : 0.4;
+      const pulseOuter = animTick % 3 === 2 ? 0.95 : 0.35;
+      return (
+        <g style={{ filter: 'drop-shadow(0 0 3px rgba(57, 255, 136, 0.45))' }}>
+          {renderSolidBlock(14, 11, 21, 19, 5, '#39FF88', { glint: true, doubleGlint: true })}
+          {renderSolidBlock(49, 11, 21, 19, 5, '#39FF88', { glint: true, doubleGlint: true })}
+          {/* Top-center mini Wi-Fi signal arcs */}
+          <path d="M 35 7 Q 42 2 49 7" stroke="#D4FF00" strokeWidth={2.3} strokeLinecap="round" fill="none" opacity={pulseInner} />
+          <path d="M 31 3 Q 42 -4 53 3" stroke="#39FF88" strokeWidth={2} strokeLinecap="round" fill="none" opacity={pulseOuter} />
+        </g>
+      );
+    }
+
+    if (eventReaction === 'wifi_off') {
+      const shake = animTick % 2 === 0 ? -1.5 : 1.5;
+      return (
+        <g style={{ filter: 'drop-shadow(0 0 3px rgba(255, 77, 46, 0.5))' }}>
+          <g transform={`translate(${shake}, 0)`}>
+            {/* Bold X X shocked eyes */}
+            <line x1={15} y1={10} x2={33} y2={26} stroke="#FF4D2E" strokeWidth={4.5} strokeLinecap="round" />
+            <line x1={33} y1={10} x2={15} y2={26} stroke="#FF4D2E" strokeWidth={4.5} strokeLinecap="round" />
+            <line x1={51} y1={10} x2={69} y2={26} stroke="#FF4D2E" strokeWidth={4.5} strokeLinecap="round" />
+            <line x1={69} y1={10} x2={51} y2={26} stroke="#FF4D2E" strokeWidth={4.5} strokeLinecap="round" />
+          </g>
+        </g>
+      );
+    }
+
+    if (eventReaction === 'volume') {
+      const barH = animTick % 2 === 0 ? 14 : 9;
+      return (
+        <g style={{ filter: 'drop-shadow(0 0 2.5px rgba(212, 255, 0, 0.45))' }}>
+          {renderSolidBlock(14, 10, 21, 16, 4.5, '#D4FF00', { glint: true })}
+          {renderSolidBlock(49, 10, 21, 16, 4.5, '#D4FF00', { glint: true })}
+          <rect x={4} y={26 - barH} width={3.5} height={barH} rx={1.5} fill="#D4FF00" />
+          <rect x={76.5} y={26 - barH} width={3.5} height={barH} rx={1.5} fill="#D4FF00" />
         </g>
       );
     }

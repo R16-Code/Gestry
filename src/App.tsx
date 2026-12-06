@@ -36,6 +36,7 @@ import {
   saveTodayLog,
 } from './core/storage';
 import type {
+  AiChatMessage,
   AiCommandResult,
   AiCommandStep,
   AiConfig,
@@ -154,6 +155,7 @@ export default function App() {
 
   // AI Assistant state
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiMessages, setAiMessages] = useState<AiChatMessage[]>([]);
   const [lastAiResult, setLastAiResult] = useState<AiCommandResult | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [islandEvent, setIslandEvent] = useState<IslandEvent | null>(null);
@@ -184,6 +186,7 @@ export default function App() {
   const volumePercentRef = useRef(volumePercent);
   const isAudioPlayingRef = useRef(false);
   const winMediaRef = useRef<WindowsMediaInfo | null>(winMedia);
+  const aiMessagesRef = useRef<AiChatMessage[]>(aiMessages);
   const cameraControlRef = useRef<{
     status: CameraStatus;
     start: () => void;
@@ -228,6 +231,7 @@ export default function App() {
   volumePercentRef.current = volumePercent;
   isAudioPlayingRef.current = effectiveAudioPlaying;
   winMediaRef.current = winMedia;
+  aiMessagesRef.current = aiMessages;
   focusActiveRef.current = focusActive;
 
   useEffect(() => {
@@ -786,6 +790,14 @@ export default function App() {
             openExternalTarget(url);
             break;
           }
+          case 'web_search': {
+            const q = step.value?.trim();
+            const url = q
+              ? `https://www.google.com/search?q=${encodeURIComponent(q)}`
+              : 'https://www.google.com/';
+            openExternalTarget(url);
+            break;
+          }
           case 'open_url': {
             if (step.value && /^https?:\/\//i.test(step.value)) {
               openExternalTarget(step.value);
@@ -896,13 +908,35 @@ export default function App() {
     ]
   );
 
+  const handleClearAiChat = useCallback(() => {
+    setAiMessages([]);
+    setLastAiResult(null);
+    setAiError(null);
+  }, []);
+
   const handleRunAiPrompt = useCallback(
     async (prompt: string) => {
+      const cleanPrompt = prompt.trim();
+      if (!cleanPrompt) return;
+      const now = Date.now();
+      const userMsg: AiChatMessage = {
+        id: `u-${now}-${Math.random().toString(36).slice(2, 6)}`,
+        role: 'user',
+        text: cleanPrompt,
+        timestamp: now,
+      };
+      const priorHistory = aiMessagesRef.current.slice(-6);
+      setAiMessages((prev) => [...prev, userMsg].slice(-30));
       setAiBusy(true);
       setAiError(null);
       try {
         const routineNames = settingsRef.current.routines.map((r) => r.name);
-        const result = await runAiCommand(prompt, settingsRef.current.aiConfig, routineNames);
+        const result = await runAiCommand(
+          cleanPrompt,
+          settingsRef.current.aiConfig,
+          routineNames,
+          priorHistory
+        );
         if (result.resolvedModel && result.resolvedModel !== settingsRef.current.aiConfig.model) {
           updateSettings({
             aiConfig: {
@@ -913,16 +947,37 @@ export default function App() {
         }
         setLastAiResult(result);
         executeAiSteps(result.steps);
+        const botMsg: AiChatMessage = {
+          id: `a-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          role: 'assistant',
+          text: result.reply,
+          steps: result.steps,
+          source: result.source,
+          copyValue: result.copyValue,
+          timestamp: Date.now(),
+        };
+        setAiMessages((prev) => [...prev, botMsg].slice(-30));
         setTodayLog((prev) => ({
           ...prev,
           aiCommandsRun: prev.aiCommandsRun + 1,
         }));
-        appendLog('Perintah AI', prompt.slice(0, 48));
+        appendLog('Perintah AI', cleanPrompt.slice(0, 48));
         if (settingsRef.current.soundEnabled && result.steps.length > 0) {
           playGestureChime();
         }
       } catch (err) {
-        setAiError(err instanceof Error ? err.message : 'Gagal menjalankan perintah AI.');
+        const msg = err instanceof Error ? err.message : 'Gagal menjalankan perintah AI.';
+        setAiError(msg);
+        setAiMessages((prev) => [
+          ...prev,
+          {
+            id: `e-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            role: 'assistant' as const,
+            text: `Error: ${msg}`,
+            source: 'offline' as const,
+            timestamp: Date.now(),
+          },
+        ].slice(-30));
       } finally {
         setAiBusy(false);
       }
@@ -1236,6 +1291,7 @@ export default function App() {
     aiProvider: settings.aiConfig.provider,
     hasAiKey: Boolean(settings.aiConfig.apiKey.trim()),
     aiBusy,
+    recentAiMessages: aiMessages.slice(-4),
     systemStatus,
   };
 
@@ -1256,6 +1312,7 @@ export default function App() {
     onResetFocus: () => void;
     onEndFocus: () => void;
     onRunAiPrompt: (prompt: string) => Promise<void>;
+    onClearAiChat: () => void;
     onOpenAiSettings: () => void;
     onOpenRoutines: () => void;
     onDropShelfData: (
@@ -1283,6 +1340,7 @@ export default function App() {
     onResetFocus: handleResetFocus,
     onEndFocus: handleEndFocus,
     onRunAiPrompt: handleRunAiPrompt,
+    onClearAiChat: handleClearAiChat,
     onOpenAiSettings: () => setActiveView('ai'),
     onOpenRoutines: () => setActiveView('routines'),
     onDropShelfData: handleDropShelfData,
@@ -1349,6 +1407,9 @@ export default function App() {
           break;
         case 'run_ai_prompt':
           h.onRunAiPrompt(action.prompt);
+          break;
+        case 'clear_ai_chat':
+          h.onClearAiChat();
           break;
         case 'open_ai_settings':
           h.onOpenAiSettings();
@@ -1434,7 +1495,9 @@ export default function App() {
           aiProvider={settings.aiConfig.provider}
           hasAiKey={Boolean(settings.aiConfig.apiKey.trim())}
           aiBusy={aiBusy}
+          recentAiMessages={aiMessages.slice(-4)}
           systemStatus={systemStatus}
+          onClearAiChat={handleClearAiChat}
           onToggleCamera={() => (cameraStatus === 'ready' ? stopCamera() : startCamera())}
           onTogglePause={() => setIsPaused((p) => !p)}
           onToggleAirGesture={() =>
@@ -1672,9 +1735,11 @@ export default function App() {
               <AiAssistantView
                 aiConfig={settings.aiConfig}
                 aiBusy={aiBusy}
+                aiMessages={aiMessages}
                 lastAiResult={lastAiResult}
                 aiError={aiError}
                 onRunAiPrompt={handleRunAiPrompt}
+                onClearAiChat={handleClearAiChat}
                 onUpdateAiConfig={handleUpdateAiConfig}
               />
             )}

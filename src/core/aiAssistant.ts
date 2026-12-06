@@ -1,4 +1,6 @@
+import { evaluateMathPrompt, extractWeatherCity, fetchWeatherReport } from './smartTools';
 import type {
+  AiChatMessage,
   AiCommandResult,
   AiCommandStep,
   AiConfig,
@@ -50,31 +52,39 @@ export const AI_PROVIDERS: Record<AiProviderId, AiProviderMeta> = {
   },
 };
 
-const SYSTEM_PROMPT = `Kamu adalah Gestry, asisten kendali aktivitas harian laptop/browser.
-Ubah perintah pengguna menjadi JSON murni tanpa markdown dengan format:
+const SYSTEM_PROMPT = `Kamu adalah Gestry, asisten AI desktop Windows yang ramah, ringkas, dan praktis.
+Kamu bekerja dalam DUAL MODE:
+- Mode Percakapan / Bantu Kerja: Jika pengguna bertanya umum, minta tolong merapikan teks/pesan, terjemahkan, merangkum, atau berdiskusi ringan tanpa perlu membuka apa pun, jawab dengan jelas & singkat (1-4 kalimat Bahasa Indonesia) dan isi "steps": [].
+- Mode Aksi Windows & Browser: Jika pengguna meminta membuka aplikasi, memutar media, mencari di Google/YouTube, cek cuaca, atau mengatur timer/Peek Guard, isi "reply" singkat DAN masukkan tool yang sesuai ke "steps".
+
+Selalu balas dengan JSON murni tanpa markdown:
 {
-  "reply": "jawaban singkat ramah maksimal 1 kalimat dalam bahasa Indonesia",
+  "reply": "jawaban ringkas dan membantu dalam Bahasa Indonesia",
   "steps": [
     { "tool": "...", "label": "deskripsi singkat aksi", "value": "opsional", "numberValue": 0 }
   ]
 }
 
-Daftar tool yang DIIZINKAN (pilih hanya dari daftar ini):
-1. "open_spotify": Buka aplikasi Spotify Desktop (atau cari lagu/artis langsung di aplikasi Spotify). Isi "value" HANYA dengan nama lagu/artis jika disebutkan; kosongkan "value" jika pengguna hanya menyuruh membuka atau memutar Spotify (jangan isi kata "app", "aplikasi", "play", atau "putar"). Catatan: untuk Spotify hanya membuka app/pencarian (tidak autoplay playlist spesifik).
+Daftar tool yang DIIZINKAN (pilih hanya jika pengguna memang meminta aksi):
+1. "open_spotify": Buka aplikasi Spotify Desktop (atau cari lagu/artis di aplikasi Spotify). Isi "value" HANYA dengan nama lagu/artis jika disebutkan; kosongkan "value" jika pengguna hanya menyuruh membuka atau memutar Spotify (jangan isi "app", "aplikasi", "play", atau "putar"). Catatan: Spotify hanya membuka app/pencarian, tidak autoplay playlist spesifik.
 2. "open_youtube": Buka YouTube atau cari video. Isi "value" dengan query pencarian (atau kosong).
 3. "open_url": Buka website tertentu. Isi "value" dengan URL lengkap https://... (misal "https://github.com").
-4. "media_control": Kontrol media Windows yang sedang berjalan. Isi "value" dengan salah satu: "play", "pause", "toggle", "next", "prev", "volume_up", "volume_down". Jika pengguna meminta membuka DAN memutar Spotify (misal "buka dan play app spotify"), kembalikan KEDUA step: { "tool": "open_spotify", "value": "" } DAN { "tool": "media_control", "value": "play" }.
+4. "media_control": Kontrol media Windows ("play", "pause", "toggle", "next", "prev", "volume_up", "volume_down"). Jika pengguna minta membuka DAN memutar Spotify, kembalikan { "tool": "open_spotify", "value": "" } DAN { "tool": "media_control", "value": "play" }.
 5. "set_timer": Mulai/atur timer fokus. Isi "numberValue" dengan jumlah menit (contoh: 25), atau "value": "stop".
-6. "toggle_peek_guard": Nyalakan atau matikan pelindung anti-intip. Isi "value" dengan "on", "off", atau "toggle".
-7. "launch_app": Buka aplikasi Windows terpasang (seperti Word, Discord, Antigravity, VS Code, Chrome, Edge, Excel, Figma, Notion, OBS, Telegram, WhatsApp, Terminal, Notepad, Kalkulator). Jika pengguna meminta membuka beberapa aplikasi sekaligus (misal "buka word dan discord"), kembalikan BEBERAPA step "launch_app" berurutan dengan "value" masing-masing nama aplikasi.
-8. "run_routine": Jalankan Mode Aktivitas kustom pengguna (seperti "Mode Kerja") untuk membuka paket aplikasi + timer sekaligus. Isi "value" dengan nama mode yang diminta.
+6. "toggle_peek_guard": Nyalakan atau matikan pelindung anti-intip ("on", "off", atau "toggle").
+7. "launch_app": Buka aplikasi Windows terpasang (WhatsApp, Antigravity, Chrome, Word, Discord, VS Code, Excel, Edge, Figma, Notion, OBS, Telegram, Terminal, Notepad, Kalkulator). Bisa beberapa step berurutan.
+8. "run_routine": Jalankan Mode Aktivitas kustom pengguna (seperti "Mode Kerja"). Isi "value" dengan nama mode.
 9. "save_shelf": Simpan catatan atau link ke Drop Shelf Dynamic Island. Isi "value" dengan teks catatannya.
-10. "scroll_page": Gulir bacaan. Isi "value" dengan "down" atau "up".`;
+10. "scroll_page": Gulir bacaan ("down" atau "up").
+11. "web_search": Cari informasi di Google lewat browser default. Isi "value" dengan query pencarian.
+12. "check_weather": Cek prakiraan cuaca real-time. Isi "value" dengan nama kota (default "Jakarta" jika tidak disebut).`;
 
 const ALLOWED_TOOLS = new Set<AiToolName>([
   'open_url',
   'open_spotify',
   'open_youtube',
+  'web_search',
+  'check_weather',
   'media_control',
   'set_timer',
   'toggle_peek_guard',
@@ -183,9 +193,24 @@ export function parseOfflineCommand(
     });
   }
 
-  // 3. Explicit domain or "buka website ..."
+  // 3. Browser Google search ("cari di google ...", "googling ...", "search ...")
+  const searchMatch = text.match(
+    /^(?:tolong\s+)?(?:cari(?:kan)?\s+(?:di\s+)?(?:google|browser|internet|web)|googling|search(?:\s+for)?)\s+(.+)/i
+  );
+  if (searchMatch && !lower.includes('spotify') && !lower.includes('youtube')) {
+    const q = searchMatch[1].trim();
+    if (q) {
+      steps.push({
+        tool: 'web_search',
+        label: `Cari di Google: "${q}"`,
+        value: q,
+      });
+    }
+  }
+
+  // 4. Explicit domain or "buka website ..."
   const urlMatch = text.match(/(https?:\/\/[^\s]+|(?:[a-z0-9-]+\.)+(?:com|id|org|net|io|dev|ai|app)(?:\/[^\s]*)?)/i);
-  if (urlMatch && !lower.includes('spotify') && !lower.includes('youtube')) {
+  if (urlMatch && !lower.includes('spotify') && !lower.includes('youtube') && steps.every((s) => s.tool !== 'web_search')) {
     const rawUrl = urlMatch[1];
     const fullUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
     steps.push({
@@ -257,7 +282,7 @@ export function parseOfflineCommand(
       [/\bexcel\b/i, 'Excel'],
       [/\bpowerpoint\b/i, 'PowerPoint'],
       [/\btelegram\b/i, 'Telegram'],
-      [/\bwhatsapp\b/i, 'WhatsApp'],
+      [/\b(?:whatsapp|wa)\b/i, 'WhatsApp'],
       [/\bfigma\b/i, 'Figma'],
       [/\bblender\b/i, 'Blender'],
       [/\bobs\b/i, 'OBS'],
@@ -284,7 +309,7 @@ export function parseOfflineCommand(
     return {
       source: 'offline',
       reply:
-        'Perintah belum dikenali di Mode Offline. Coba misal "buka word dan discord", "jalankan Mode Kerja", atau isi API Key gratis.',
+        'Perintah belum dikenali di Mode Offline. Coba hitung cepat ("15% dari 480rb"), "cuaca Surabaya", "cari di google ...", "buka WhatsApp", atau isi API Key untuk obrolan bebas.',
       steps: [],
     };
   }
@@ -395,10 +420,19 @@ async function callSingleGeminiModel(
   apiKey: string,
   modelId: string,
   userPrompt: string,
-  systemPrompt: string
+  systemPrompt: string,
+  history: AiChatMessage[] = []
 ): Promise<{ ok: true; text: string } | { ok: false; status: number; errorText: string }> {
   const cleanModel = stripModelsPrefix(modelId);
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
+
+  const contents = [
+    ...history.slice(-6).map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: m.text }],
+    })),
+    { role: 'user', parts: [{ text: userPrompt }] },
+  ];
 
   const makeRequest = async (useJsonMime: boolean) =>
     fetch(url, {
@@ -409,10 +443,10 @@ async function callSingleGeminiModel(
       },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        contents,
         generationConfig: useJsonMime
-          ? { temperature: 0.2, responseMimeType: 'application/json' }
-          : { temperature: 0.2 },
+          ? { temperature: 0.35, responseMimeType: 'application/json' }
+          : { temperature: 0.35 },
       }),
     });
 
@@ -445,14 +479,15 @@ async function callSingleGeminiModel(
 async function callProviderJson(
   config: AiConfig,
   userPrompt: string,
-  routineNames: string[]
+  routineNames: string[],
+  history: AiChatMessage[] = []
 ): Promise<{ text: string; resolvedModel?: string }> {
   const apiKey = config.apiKey.trim();
   const model = stripModelsPrefix(config.model.trim() || AI_PROVIDERS[config.provider].defaultModel);
   const systemPrompt = buildSystemPrompt(routineNames);
 
   if (config.provider === 'gemini') {
-    const primary = await callSingleGeminiModel(apiKey, model, userPrompt, systemPrompt);
+    const primary = await callSingleGeminiModel(apiKey, model, userPrompt, systemPrompt, history);
     if (primary.ok) {
       return { text: primary.text };
     }
@@ -467,7 +502,13 @@ async function callProviderJson(
     let lastErr = primary.errorText;
 
     for (const candidate of candidates) {
-      const attempt = await callSingleGeminiModel(apiKey, candidate, userPrompt, systemPrompt);
+      const attempt = await callSingleGeminiModel(
+        apiKey,
+        candidate,
+        userPrompt,
+        systemPrompt,
+        history
+      );
       if (attempt.ok) {
         return {
           text: attempt.text,
@@ -504,10 +545,14 @@ async function callProviderJson(
     },
     body: JSON.stringify({
       model,
-      temperature: 0.2,
+      temperature: 0.35,
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: systemPrompt },
+        ...history.slice(-6).map((m) => ({
+          role: m.role as 'user' | 'assistant',
+          content: m.text,
+        })),
         { role: 'user', content: userPrompt },
       ],
     }),
@@ -529,23 +574,72 @@ async function callProviderJson(
 export async function runAiCommand(
   prompt: string,
   config: AiConfig,
-  routineNames: string[] = []
+  routineNames: string[] = [],
+  history: AiChatMessage[] = []
 ): Promise<AiCommandResult> {
   const cleanPrompt = prompt.trim();
   if (!cleanPrompt) {
     return { source: 'offline', reply: 'Ketik perintah terlebih dahulu.', steps: [] };
   }
 
+  // 1. Exact local math / percentage / unit conversion (never let LLM guess arithmetic)
+  const mathHit = evaluateMathPrompt(cleanPrompt);
+  if (mathHit) {
+    return {
+      source: 'tool',
+      reply: mathHit.reply,
+      copyValue: mathHit.copyValue,
+      steps: [],
+    };
+  }
+
+  // 2. Direct live weather lookup (works without any AI API key)
+  const weatherCity = extractWeatherCity(cleanPrompt);
+  const looksLikeCompoundOsCmd = /\b(?:buka|jalankan|timer|mode|spotify|youtube|cari di)\b/i.test(
+    cleanPrompt
+  );
+  if (weatherCity && (!config.apiKey.trim() || (!looksLikeCompoundOsCmd && cleanPrompt.length <= 45))) {
+    try {
+      const report = await fetchWeatherReport(weatherCity);
+      return {
+        source: 'tool',
+        reply: report,
+        copyValue: report,
+        steps: [],
+      };
+    } catch (err) {
+      return {
+        source: 'tool',
+        reply: err instanceof Error ? err.message : 'Gagal mengambil prakiraan cuaca saat ini.',
+        steps: [],
+      };
+    }
+  }
+
   if (!config.apiKey.trim()) {
     return parseOfflineCommand(cleanPrompt, routineNames);
   }
 
-  const { text, resolvedModel } = await callProviderJson(config, cleanPrompt, routineNames);
+  const { text, resolvedModel } = await callProviderJson(config, cleanPrompt, routineNames, history);
   const parsed = normalizeJsonOutput(text);
+
+  // If the AI requested check_weather alongside other steps, resolve live weather inline
+  const weatherSteps = parsed.steps.filter((s) => s.tool === 'check_weather');
+  const execSteps = parsed.steps.filter((s) => s.tool !== 'check_weather');
+  let reply = parsed.reply;
+  if (weatherSteps.length > 0) {
+    try {
+      const report = await fetchWeatherReport(weatherSteps[0].value || 'Jakarta');
+      reply = reply ? `${reply}\n${report}` : report;
+    } catch {
+      // Keep original AI reply if weather lookup fails
+    }
+  }
+
   return {
     source: 'ai',
-    reply: parsed.reply,
-    steps: parsed.steps,
+    reply,
+    steps: execSteps,
     resolvedModel,
   };
 }

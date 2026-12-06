@@ -63,6 +63,8 @@ export type AiToolName =
   | 'open_url'
   | 'open_spotify'
   | 'open_youtube'
+  | 'web_search'
+  | 'check_weather'
   | 'media_control'
   | 'set_timer'
   | 'toggle_peek_guard'
@@ -79,10 +81,21 @@ export interface AiCommandStep {
 }
 
 export interface AiCommandResult {
-  source: 'ai' | 'offline';
+  source: 'ai' | 'tool' | 'offline';
   reply: string;
   steps: AiCommandStep[];
   resolvedModel?: string;
+  copyValue?: string;
+}
+
+export interface AiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  steps?: AiCommandStep[];
+  source?: 'ai' | 'tool' | 'offline';
+  copyValue?: string;
+  timestamp: number;
 }
 
 export interface SpotifyTrack {

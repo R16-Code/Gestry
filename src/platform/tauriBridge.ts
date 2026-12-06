@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type {
+  AiChatMessage,
   AiProviderId,
   CompanionState,
   GestureEvent,
@@ -71,6 +72,7 @@ export interface IslandStatePayload {
   aiProvider: AiProviderId;
   hasAiKey: boolean;
   aiBusy: boolean;
+  recentAiMessages: AiChatMessage[];
   systemStatus: SystemStatusSummary;
 }
 
@@ -97,6 +99,7 @@ export type IslandActionMessage =
   | { type: 'reset_focus' }
   | { type: 'end_focus' }
   | { type: 'run_ai_prompt'; prompt: string }
+  | { type: 'clear_ai_chat' }
   | { type: 'open_ai_settings' }
   | { type: 'open_routines_view' }
   | {

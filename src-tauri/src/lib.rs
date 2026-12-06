@@ -25,7 +25,7 @@ const ISLAND_COLLAPSED_H: f64 = 52.0;
 const ISLAND_HOVER_W: f64 = 436.0;
 const ISLAND_HOVER_H: f64 = 58.0;
 const ISLAND_EXPANDED_W: f64 = 448.0;
-const ISLAND_EXPANDED_H: f64 = 356.0;
+const ISLAND_EXPANDED_H: f64 = 376.0;
 
 struct IslandLayoutState(Mutex<(String, String)>);
 

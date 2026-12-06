@@ -373,6 +373,34 @@ export function SettingsView({
             <div className="flex flex-wrap gap-1.5">
               <button
                 type="button"
+                onClick={() => onTriggerIslandEvent('CHARGER TERSAMBUNG · 85%', 'good', 3200)}
+                className="min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[#383732] hover:border-[var(--accent)] bg-[#0B0B0A] text-[11px] font-bold text-[#D4FF00] cursor-pointer"
+              >
+                Uji Charger
+              </button>
+              <button
+                type="button"
+                onClick={() => onTriggerIslandEvent('MODE BATERAI · 78%', 'warn', 3200)}
+                className="min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[#383732] hover:border-[#FFB800] bg-[#0B0B0A] text-[11px] font-bold text-[#FFB800] cursor-pointer"
+              >
+                Uji Cabut Cas
+              </button>
+              <button
+                type="button"
+                onClick={() => onTriggerIslandEvent('BATERAI RENDAH · 15%', 'danger', 3400)}
+                className="min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[#383732] hover:border-[var(--danger)] bg-[#0B0B0A] text-[11px] font-bold text-[#FF4D2E] cursor-pointer"
+              >
+                Uji Baterai Rendah
+              </button>
+              <button
+                type="button"
+                onClick={() => onTriggerIslandEvent('WI-FI · WIFI-KANTOR', 'good', 3200)}
+                className="min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[#383732] hover:border-[var(--good)] bg-[#0B0B0A] text-[11px] font-bold text-[#39FF88] cursor-pointer"
+              >
+                Uji Wi-Fi Konek
+              </button>
+              <button
+                type="button"
                 onClick={() => onTriggerIslandEvent('WI-FI TERPUTUS', 'danger', 3200)}
                 className="min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[#383732] hover:border-[var(--danger)] bg-[#0B0B0A] text-[11px] font-bold text-[#FF4D2E] cursor-pointer"
               >
@@ -380,7 +408,7 @@ export function SettingsView({
               </button>
               <button
                 type="button"
-                onClick={() => onTriggerIslandEvent('BLUETOOTH TERSAMBUNG', 'good', 3000)}
+                onClick={() => onTriggerIslandEvent('BLUETOOTH TERSAMBUNG · TWS', 'good', 3200)}
                 className="min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[#383732] hover:border-[var(--good)] bg-[#0B0B0A] text-[11px] font-bold text-[#39FF88] cursor-pointer"
               >
                 Uji Bluetooth

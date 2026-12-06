@@ -3,6 +3,7 @@ import { AI_PROVIDERS } from '../core/aiAssistant';
 import { GESTURE_LABELS } from '../core/gestureRecognizer';
 import { fileToThumbnailDataUrl, formatBytes } from '../core/thumbnail';
 import type {
+  AiChatMessage,
   AiProviderId,
   CompanionState,
   GestureEvent,
@@ -14,7 +15,7 @@ import type {
   SpotifyTrack,
   SystemStatusSummary,
 } from '../core/types';
-import { GestryEyes } from './GestryEyes';
+import { GestryEyes, type EyeEventReaction } from './GestryEyes';
 import {
   CameraIcon,
   ChevronLeftIcon,
@@ -41,9 +42,10 @@ const DRAWER_TABS: { id: DrawerTab; label: string }[] = [
 const TIMER_PRESETS = [5, 15, 25, 45];
 
 const QUICK_ISLAND_AI = [
+  { label: 'Cuaca Jakarta', prompt: 'Cuaca Jakarta hari ini' },
+  { label: '15% dari 480rb', prompt: '15% dari 480rb' },
+  { label: 'Cari di Google', prompt: 'Cari di Google berita teknologi hari ini' },
   { label: 'Mode Kerja', prompt: 'Jalankan Mode Kerja' },
-  { label: 'Buka Spotify', prompt: 'Buka Spotify' },
-  { label: 'Timer 20m', prompt: 'Timer 20 menit' },
 ];
 
 interface DynamicIslandProps {
@@ -77,6 +79,7 @@ interface DynamicIslandProps {
   aiProvider: AiProviderId;
   hasAiKey: boolean;
   aiBusy: boolean;
+  recentAiMessages?: AiChatMessage[];
   systemStatus?: SystemStatusSummary;
   externalDragHover?: boolean;
   shelfDropPulse?: number;
@@ -94,6 +97,7 @@ interface DynamicIslandProps {
   onResetFocus: () => void;
   onEndFocus: () => void;
   onRunAiPrompt: (prompt: string) => Promise<void>;
+  onClearAiChat?: () => void;
   onOpenAiSettings: () => void;
   onDropShelfData: (
     title: string,
@@ -147,6 +151,7 @@ export function DynamicIsland({
   aiProvider,
   hasAiKey,
   aiBusy,
+  recentAiMessages = [],
   systemStatus,
   externalDragHover,
   shelfDropPulse,
@@ -164,6 +169,7 @@ export function DynamicIsland({
   onResetFocus,
   onEndFocus,
   onRunAiPrompt,
+  onClearAiChat,
   onOpenAiSettings,
   onDropShelfData,
   onOpenShelfFile,
@@ -179,12 +185,20 @@ export function DynamicIsland({
   const [dragHover, setDragHover] = useState(false);
   const [shelfDraft, setShelfDraft] = useState('');
   const [aiInput, setAiInput] = useState('');
+  const [copiedAiId, setCopiedAiId] = useState<string | null>(null);
   const [feedbackItemId, setFeedbackItemId] = useState<{ id: string; text: string } | null>(null);
   const [islandHovered, setIslandHovered] = useState(false);
   const [hoverGrace, setHoverGrace] = useState(false);
   const hoverGraceTimerRef = useRef<number | null>(null);
   const [islandPointerGaze, setIslandPointerGaze] = useState({ x: 0, y: 0 });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const aiListRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (drawerTab === 'ai' && aiListRef.current) {
+      aiListRef.current.scrollTop = aiListRef.current.scrollHeight;
+    }
+  }, [drawerTab, recentAiMessages.length, aiBusy]);
 
   useEffect(() => {
     setTimerDraftMinutes(String(focusMinutes));
@@ -301,6 +315,21 @@ export function DynamicIsland({
       }`
     : '';
   const shouldMarquee = isHoverRich && showMusicHero && fullTrackLabel.length > 34;
+
+  const eyeEventReaction: EyeEventReaction | null = (() => {
+    if (showVolume) return 'volume';
+    if (!islandEvent) return null;
+    const upper = islandEvent.label.toUpperCase();
+    if (upper.includes('CHARGER')) return 'charging';
+    if (upper.includes('BATERAI RENDAH')) return 'battery_low';
+    if (upper.includes('MODE BATERAI')) return 'battery_unplug';
+    if (upper.includes('TWS') || upper.includes('BLUETOOTH') || upper.includes('AUDIO ·')) {
+      return 'bluetooth';
+    }
+    if (upper.includes('WI-FI TERPUTUS') || upper.includes('OFFLINE')) return 'wifi_off';
+    if (upper.includes('WI-FI')) return 'wifi_on';
+    return null;
+  })();
 
   const pillHeadline = (() => {
     if (isDragHovering) return 'LEPAS UNTUK SIMPAN';
@@ -597,6 +626,7 @@ export function DynamicIsland({
                       ? 'gesture'
                       : companionState
                 }
+                eventReaction={eyeEventReaction}
                 gazeX={islandHovered ? islandPointerGaze.x : gazeX}
                 gazeY={islandHovered ? islandPointerGaze.y : gazeY}
                 peekDirection={peekDirection}
@@ -1099,23 +1129,119 @@ export function DynamicIsland({
                 </div>
               )}
 
-              {/* Tab 3: AI */}
+              {/* Tab 3: AI Interactive Mini-Chat */}
               {drawerTab === 'ai' && (
-                <div className="rounded-[5px] border border-[#2C2C27] bg-[#181815] p-3 space-y-2.5">
+                <div className="rounded-[5px] border border-[#2C2C27] bg-[#181815] p-2.5 space-y-2">
                   <div className="flex items-center justify-between gap-2 text-[11px]">
                     <span className="font-mono-num font-bold text-[#F5F2EB]">
-                      {hasAiKey ? AI_PROVIDERS[aiProvider].name.toUpperCase() : 'MODE OFFLINE PINTAR'}
+                      {hasAiKey ? AI_PROVIDERS[aiProvider].name.toUpperCase() : 'CHAT + TOOL OFFLINE'}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onOpenAiSettings();
-                        setExpanded(false);
-                      }}
-                      className="font-bold text-[#D4FF00] hover:underline cursor-pointer"
-                    >
-                      {hasAiKey ? 'Atur AI' : 'Pasang API Key'}
-                    </button>
+                    <div className="flex items-center gap-2.5">
+                      {recentAiMessages.length > 0 && onClearAiChat && (
+                        <button
+                          type="button"
+                          onClick={onClearAiChat}
+                          className="text-[10px] font-bold text-[#B5B0A4] hover:text-[#FF4D2E] cursor-pointer"
+                        >
+                          Bersihkan
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onOpenAiSettings();
+                          setExpanded(false);
+                        }}
+                        className="font-bold text-[#D4FF00] hover:underline cursor-pointer"
+                      >
+                        {hasAiKey ? 'Atur AI' : 'Pasang API Key'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div
+                    ref={aiListRef}
+                    className="h-[132px] overflow-y-auto space-y-1.5 pr-0.5 rounded-[4px] border border-[#272723] bg-[#0B0B0A] p-2"
+                  >
+                    {recentAiMessages.length === 0 ? (
+                      <div className="h-full flex flex-col justify-between gap-2">
+                        <p className="text-[11px] text-[#B5B0A4] leading-snug">
+                          Tanya AI, hitung cepat, cek cuaca live, cari di Google, atau buka aplikasi.
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {QUICK_ISLAND_AI.map((q) => (
+                            <button
+                              key={q.label}
+                              type="button"
+                              onClick={() => onRunAiPrompt(q.prompt)}
+                              className="min-h-[24px] px-2 py-0.5 rounded-[4px] border border-[#383732] hover:border-[#D4FF00] bg-[#141412] text-[10px] font-medium text-[#B5B0A4] hover:text-[#F5F2EB] cursor-pointer"
+                            >
+                              {q.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        {recentAiMessages.map((msg) => {
+                          const isUser = msg.role === 'user';
+                          const copied = copiedAiId === msg.id;
+                          return (
+                            <div
+                              key={msg.id}
+                              className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
+                            >
+                              <div
+                                className={`max-w-[92%] rounded-[4px] px-2 py-1 text-[11px] leading-snug ${
+                                  isUser
+                                    ? 'bg-[#D4FF00] text-[#0B0B0A] font-semibold'
+                                    : 'bg-[#181815] border border-[#2C2C27] text-[#F5F2EB]'
+                                }`}
+                              >
+                                <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                                {!isUser && msg.steps && msg.steps.length > 0 && (
+                                  <div className="mt-1 flex flex-wrap gap-1">
+                                    {msg.steps.map((s, idx) => (
+                                      <span
+                                        key={`${s.tool}-${idx}`}
+                                        className="font-mono-num text-[9px] font-bold px-1.5 py-0.5 rounded-[2px] border border-[#39FF88]/40 bg-[#10291B] text-[#39FF88]"
+                                      >
+                                        ✓ {s.label}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                                {!isUser && (
+                                  <div className="mt-1 flex items-center justify-end">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        navigator.clipboard
+                                          ?.writeText(msg.copyValue ?? msg.text)
+                                          .catch(() => {});
+                                        setCopiedAiId(msg.id);
+                                        window.setTimeout(
+                                          () => setCopiedAiId((cur) => (cur === msg.id ? null : cur)),
+                                          1200
+                                        );
+                                      }}
+                                      className="font-mono-num text-[9px] font-bold text-[#B5B0A4] hover:text-[#D4FF00] cursor-pointer"
+                                    >
+                                      {copied ? '✓ Disalin' : 'Salin'}
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {aiBusy && (
+                          <p className="font-mono-num text-[10px] text-[#D4FF00] animate-pulse">
+                            Mengetik balasan...
+                          </p>
+                        )}
+                      </>
+                    )}
                   </div>
 
                   <form onSubmit={handleAiSubmit} className="flex gap-1.5">
@@ -1123,30 +1249,17 @@ export function DynamicIsland({
                       type="text"
                       value={aiInput}
                       onChange={(e) => setAiInput(e.target.value)}
-                      placeholder="buka spotify tulus, timer 20m..."
+                      placeholder="Tanya, hitung, cuaca, buka app..."
                       className="flex-1 min-w-0 rounded-[4px] bg-[#0B0B0A] border border-[#383732] focus:border-[#D4FF00] px-2.5 py-1.5 text-xs text-[#F5F2EB] placeholder:text-[#7F7B71]"
                     />
                     <button
                       type="submit"
                       disabled={aiBusy}
-                      className="min-h-[32px] px-3 rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] disabled:opacity-50 text-xs font-extrabold cursor-pointer shrink-0"
+                      className="min-h-[30px] px-3 rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] disabled:opacity-50 text-xs font-extrabold cursor-pointer shrink-0"
                     >
                       {aiBusy ? '...' : 'Kirim'}
                     </button>
                   </form>
-
-                  <div className="flex flex-wrap gap-1.5">
-                    {QUICK_ISLAND_AI.map((q) => (
-                      <button
-                        key={q.label}
-                        type="button"
-                        onClick={() => onRunAiPrompt(q.prompt)}
-                        className="min-h-[26px] px-2 py-0.5 rounded-[4px] border border-[#383732] hover:border-[#D4FF00] bg-[#0B0B0A] text-[11px] font-medium text-[#B5B0A4] hover:text-[#F5F2EB] cursor-pointer"
-                      >
-                        {q.label}
-                      </button>
-                    ))}
-                  </div>
                 </div>
               )}
 

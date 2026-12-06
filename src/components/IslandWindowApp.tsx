@@ -45,6 +45,7 @@ const INITIAL_ISLAND_STATE: IslandStatePayload = {
   aiProvider: 'gemini',
   hasAiKey: false,
   aiBusy: false,
+  recentAiMessages: [],
   systemStatus: {
     batteryPercent: null,
     isCharging: false,
@@ -157,7 +158,9 @@ export function IslandWindowApp() {
         aiProvider={state.aiProvider}
         hasAiKey={state.hasAiKey}
         aiBusy={state.aiBusy}
+        recentAiMessages={state.recentAiMessages}
         systemStatus={state.systemStatus}
+        onClearAiChat={() => emitIslandAction({ type: 'clear_ai_chat' })}
         externalDragHover={externalDragHover}
         shelfDropPulse={shelfDropPulse}
         onWindowModeChange={setWindowMode}
