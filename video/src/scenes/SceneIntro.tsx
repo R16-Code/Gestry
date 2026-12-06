@@ -30,12 +30,12 @@ export const SceneIntro: React.FC = () => {
     config: { damping: 16, stiffness: 130 },
   });
 
-  const fadeOut = interpolate(frame, [106, 120], [1, 0], {
+  const fadeOut = interpolate(frame, [136, 150], [1, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
 
-  const gazeX = interpolate(frame, [48, 72, 95], [0, 0.85, -0.4], {
+  const gazeX = interpolate(frame, [48, 82, 120], [0, 0.85, -0.45], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
@@ -66,7 +66,6 @@ export const SceneIntro: React.FC = () => {
           />
         )}
 
-        {/* Center springing logo that rises into top notch */}
         {logoOpacity > 0.01 && (
           <div
             style={{
@@ -81,7 +80,6 @@ export const SceneIntro: React.FC = () => {
           </div>
         )}
 
-        {/* Main kinetic title */}
         <div
           style={{
             position: 'absolute',
@@ -109,7 +107,7 @@ export const SceneIntro: React.FC = () => {
                 color: COLORS.volt,
               }}
             >
-              WINDOWS X64 · OPEN SOURCE
+              v0.2.0 (BETA) · WINDOWS X64
             </span>
           </div>
 
@@ -138,7 +136,7 @@ export const SceneIntro: React.FC = () => {
               textAlign: 'center',
             }}
           >
-            Dynamic Island &amp; Kendali Gestur untuk Windows.
+            Dynamic Island 2.0, Asisten AI &amp; Gestur untuk Windows.
           </p>
 
           <div
@@ -152,13 +150,13 @@ export const SceneIntro: React.FC = () => {
               color: COLORS.good,
             }}
           >
-            {['KAMERA 100% LOKAL', 'SMTC MEDIA SYNC', 'TAURI V2 RINGAN'].map((tag) => (
+            {['KAMERA 100% LOKAL', '5 TAB + ALBUM ART', 'TAURI V2 · 2.37 MB'].map((tag) => (
               <span
                 key={tag}
                 style={{
                   padding: '9px 16px',
                   borderRadius: 6,
-                  border: `2px solid ${COLORS.borderMuted}`,
+                  border: `1.5px solid ${COLORS.borderSubtle}`,
                   backgroundColor: COLORS.bgCard,
                 }}
               >

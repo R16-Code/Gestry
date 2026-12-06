@@ -27,8 +27,8 @@ export const SceneClosing: React.FC = () => {
 
   const advantages = [
     { label: '100% Kamera Lokal', delay: 8 },
-    { label: 'Asisten AI (BYOK / Offline)', delay: 17 },
-    { label: 'Ringan 2.31 MB (Tauri v2)', delay: 26 },
+    { label: 'Asisten AI + 4 Tools Harian', delay: 17 },
+    { label: 'Ringan 2.37 MB (Tauri v2)', delay: 26 },
   ];
 
   return (
@@ -55,7 +55,6 @@ export const SceneClosing: React.FC = () => {
             opacity: mainIn,
           }}
         >
-          {/* 3 Staggered Pills */}
           <div style={{ display: 'flex', gap: 18, marginBottom: 42 }}>
             {advantages.map((item) => {
               const p = spring({
@@ -86,7 +85,6 @@ export const SceneClosing: React.FC = () => {
             })}
           </div>
 
-          {/* Center Lockup */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 28, marginBottom: 24 }}>
             <GestryLogoSvg size={112} />
             <div>
@@ -104,12 +102,11 @@ export const SceneClosing: React.FC = () => {
                 GESTRY
               </h2>
               <p style={{ margin: '10px 0 0', fontSize: 25, color: COLORS.muted, fontWeight: 700 }}>
-                Teman layar pintar, responsif, dan menjaga privasi di Windows.
+                Teman layar pintar, ekspresif, dan menjaga privasi di Windows.
               </p>
             </div>
           </div>
 
-          {/* Acid Volt CTA Button Visual */}
           <div
             style={{
               marginTop: 26,
@@ -140,8 +137,22 @@ export const SceneClosing: React.FC = () => {
                 fontWeight: 800,
               }}
             >
-              v0.1.0 · OPEN SOURCE
+              v0.2.0 (BETA) · OPEN SOURCE
             </span>
+          </div>
+
+          <div
+            style={{
+              marginTop: 20,
+              fontFamily: FONT_MONO,
+              fontSize: 20,
+              fontWeight: 800,
+              color: COLORS.volt,
+              letterSpacing: '0.04em',
+              opacity: ctaIn,
+            }}
+          >
+            gestry.vercel.app
           </div>
         </div>
       </div>

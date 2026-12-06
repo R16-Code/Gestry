@@ -22,7 +22,22 @@ export const FONT_SANS =
 export const FONT_MONO =
   '"JetBrains Mono", "Cascadia Code", "Consolas", monospace';
 
-export type EyeMode = 'idle' | 'music' | 'hand' | 'drag' | 'peek' | 'happy';
+export type EyeMode =
+  | 'idle'
+  | 'music'
+  | 'hand'
+  | 'drag'
+  | 'peek'
+  | 'happy'
+  | 'charging'
+  | 'battery_unplug'
+  | 'battery_low'
+  | 'bluetooth'
+  | 'wifi_on'
+  | 'wifi_off'
+  | 'volume'
+  | 'reminder'
+  | 'thinking';
 
 export const GestryLogoSvg: React.FC<{ size?: number }> = ({ size = 120 }) => (
   <svg width={size} height={size} viewBox="0 0 36 36" fill="none">
@@ -53,11 +68,11 @@ export const AnimatedEyes: React.FC<{
 }> = ({ mode, width = 76, height = 32, gazeX = 0, gazeY = 0 }) => {
   const frame = useCurrentFrame();
 
-  // Deterministic smooth blink every ~68 frames
   const blinkCycle = frame % 72;
   const blinkClosed = mode === 'idle' && blinkCycle >= 66 && blinkCycle <= 68;
   const blinkHalf = mode === 'idle' && (blinkCycle === 65 || blinkCycle === 69);
 
+  const animTick = Math.floor(frame / 7) % 8;
   const bob = Math.sin(frame * 0.28) * 1.8;
   const eqLeft = 10 + Math.abs(Math.sin(frame * 0.35)) * 9;
   const eqRight = 10 + Math.abs(Math.cos(frame * 0.42)) * 9;
@@ -89,6 +104,186 @@ export const AnimatedEyes: React.FC<{
           <circle cx={53.5} cy={10} r={1.8} fill="#FFFFFF" />
           <circle cx={57} cy={14} r={1.1} fill="#FFFFFF" opacity={0.85} />
         </g>
+      </svg>
+    );
+  }
+
+  if (mode === 'charging') {
+    const bounce = animTick % 2 === 1 ? -2 : 0;
+    const boltPulse = animTick % 2 === 0 ? 1 : 0.72;
+    return (
+      <svg width={width} height={height} viewBox="0 0 84 36" fill="none">
+        <g transform={`translate(0, ${bounce})`}>
+          <path
+            d="M 11 23 Q 21 8 31 23"
+            stroke="#D4FF00"
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d="M 53 23 Q 63 8 73 23"
+            stroke="#D4FF00"
+            strokeWidth={4.5}
+            strokeLinecap="round"
+            fill="none"
+          />
+        </g>
+        <polygon
+          points="44,4 36,18 42,18 39,31 49,15 43,15"
+          fill="#39FF88"
+          opacity={boltPulse}
+        />
+      </svg>
+    );
+  }
+
+  if (mode === 'battery_unplug') {
+    const droop = animTick % 2 === 1 ? 1.5 : 0;
+    return (
+      <svg width={width} height={height} viewBox="0 0 84 36" fill="none">
+        <g transform={`translate(0, ${droop})`}>
+          <rect x={14} y={11} width={22} height={16} rx={4.5} fill="#FFB800" />
+          <rect x={48} y={11} width={22} height={16} rx={4.5} fill="#FFB800" />
+          <circle cx={19.5} cy={16} r={1.8} fill="#FFFFFF" />
+          <circle cx={53.5} cy={16} r={1.8} fill="#FFFFFF" />
+          <polygon points="12,11 36,5 36,9 12,15" fill="#0B0B0A" />
+          <polygon points="72,11 48,5 48,9 72,15" fill="#0B0B0A" />
+        </g>
+      </svg>
+    );
+  }
+
+  if (mode === 'battery_low') {
+    const blinkWarn = animTick % 2 === 0 ? 1 : 0.35;
+    return (
+      <svg width={width} height={height} viewBox="0 0 84 36" fill="none">
+        <rect x={13} y={17} width={22} height={7} rx={3} fill="#FF4D2E" />
+        <rect x={49} y={17} width={22} height={7} rx={3} fill="#FF4D2E" />
+        <polygon points="12,11 36,15 36,18 12,14" fill="#FFB800" />
+        <polygon points="72,11 48,15 48,18 72,14" fill="#FFB800" />
+        <circle cx={42} cy={8} r={2.8} fill="#FF4D2E" opacity={blinkWarn} />
+      </svg>
+    );
+  }
+
+  if (mode === 'bluetooth') {
+    const wave1 = animTick % 2 === 0 ? 0.95 : 0.4;
+    const wave2 = animTick % 2 === 1 ? 0.95 : 0.35;
+    return (
+      <svg width={width} height={height} viewBox="0 0 84 36" fill="none">
+        <path
+          d="M 16 23 Q 25 9 34 23"
+          stroke="#39FF88"
+          strokeWidth={4.2}
+          strokeLinecap="round"
+          fill="none"
+        />
+        <path
+          d="M 50 23 Q 59 9 68 23"
+          stroke="#39FF88"
+          strokeWidth={4.2}
+          strokeLinecap="round"
+          fill="none"
+        />
+        <path d="M 9 11 Q 4 18 9 25" stroke="#39FF88" strokeWidth={2.2} strokeLinecap="round" fill="none" opacity={wave1} />
+        <path d="M 4 8 Q -1 18 4 28" stroke="#D4FF00" strokeWidth={2} strokeLinecap="round" fill="none" opacity={wave2} />
+        <path d="M 75 11 Q 80 18 75 25" stroke="#39FF88" strokeWidth={2.2} strokeLinecap="round" fill="none" opacity={wave1} />
+        <path d="M 80 8 Q 85 18 80 28" stroke="#D4FF00" strokeWidth={2} strokeLinecap="round" fill="none" opacity={wave2} />
+      </svg>
+    );
+  }
+
+  if (mode === 'wifi_on') {
+    const pulseInner = animTick % 3 !== 0 ? 0.95 : 0.4;
+    const pulseOuter = animTick % 3 === 2 ? 0.95 : 0.35;
+    return (
+      <svg width={width} height={height} viewBox="0 0 84 36" fill="none">
+        <rect x={14} y={11} width={21} height={19} rx={5} fill="#39FF88" />
+        <rect x={49} y={11} width={21} height={19} rx={5} fill="#39FF88" />
+        <circle cx={19.5} cy={16} r={1.8} fill="#FFFFFF" />
+        <circle cx={23} cy={20} r={1.1} fill="#FFFFFF" opacity={0.85} />
+        <circle cx={54.5} cy={16} r={1.8} fill="#FFFFFF" />
+        <circle cx={58} cy={20} r={1.1} fill="#FFFFFF" opacity={0.85} />
+        <path d="M 35 7 Q 42 2 49 7" stroke="#D4FF00" strokeWidth={2.3} strokeLinecap="round" fill="none" opacity={pulseInner} />
+        <path d="M 31 3.5 Q 42 -2.5 53 3.5" stroke="#39FF88" strokeWidth={2} strokeLinecap="round" fill="none" opacity={pulseOuter} />
+      </svg>
+    );
+  }
+
+  if (mode === 'wifi_off') {
+    const shake = animTick % 2 === 0 ? -1.5 : 1.5;
+    return (
+      <svg width={width} height={height} viewBox="0 0 84 36" fill="none">
+        <g transform={`translate(${shake}, 0)`}>
+          <line x1={15} y1={10} x2={33} y2={26} stroke="#FF4D2E" strokeWidth={4.5} strokeLinecap="round" />
+          <line x1={33} y1={10} x2={15} y2={26} stroke="#FF4D2E" strokeWidth={4.5} strokeLinecap="round" />
+          <line x1={51} y1={10} x2={69} y2={26} stroke="#FF4D2E" strokeWidth={4.5} strokeLinecap="round" />
+          <line x1={69} y1={10} x2={51} y2={26} stroke="#FF4D2E" strokeWidth={4.5} strokeLinecap="round" />
+        </g>
+      </svg>
+    );
+  }
+
+  if (mode === 'volume') {
+    const barH = animTick % 2 === 0 ? 15 : 9;
+    return (
+      <svg width={width} height={height} viewBox="0 0 84 36" fill="none">
+        <rect x={14} y={10} width={21} height={16} rx={4.5} fill="#D4FF00" />
+        <rect x={49} y={10} width={21} height={16} rx={4.5} fill="#D4FF00" />
+        <circle cx={19.5} cy={15} r={1.8} fill="#FFFFFF" />
+        <circle cx={54.5} cy={15} r={1.8} fill="#FFFFFF" />
+        <rect x={4} y={26 - barH} width={3.5} height={barH} rx={1.5} fill="#D4FF00" />
+        <rect x={76.5} y={26 - barH} width={3.5} height={barH} rx={1.5} fill="#D4FF00" />
+      </svg>
+    );
+  }
+
+  if (mode === 'reminder') {
+    const bounce = animTick % 2 === 1 ? -2.5 : 0;
+    const leftSparkle = animTick % 2 === 0;
+    return (
+      <svg width={width} height={height} viewBox="0 0 84 36" fill="none">
+        <g transform={`translate(0, ${bounce})`}>
+          <rect x={14} y={7} width={22} height={21} rx={5.5} fill="#D4FF00" />
+          <rect x={48} y={7} width={22} height={21} rx={5.5} fill="#D4FF00" />
+          <circle cx={19.5} cy={12} r={1.8} fill="#FFFFFF" />
+          <circle cx={53.5} cy={12} r={1.8} fill="#FFFFFF" />
+        </g>
+        <polygon
+          points={leftSparkle ? '6,6 9,11 6,16 3,11' : '78,6 81,11 78,16 75,11'}
+          fill="#39FF88"
+        />
+        <polygon
+          points={leftSparkle ? '78,18 80,22 78,26 76,22' : '6,18 8,22 6,26 4,22'}
+          fill="#F5F2EB"
+          opacity={0.9}
+        />
+      </svg>
+    );
+  }
+
+  if (mode === 'thinking') {
+    const lookLeft = Math.floor(animTick / 2) % 2 === 0;
+    const shiftX = lookLeft ? -5 : 5;
+    const activeDot = animTick % 3;
+    return (
+      <svg width={width} height={height} viewBox="0 0 84 36" fill="none">
+        <g transform={`translate(${shiftX}, -2)`}>
+          <rect x={14} y={7} width={22} height={19} rx={5} fill="#F5F2EB" />
+          <rect x={48} y={7} width={22} height={19} rx={5} fill="#F5F2EB" />
+          <circle cx={19.5} cy={12} r={1.8} fill="#FFFFFF" />
+          <circle cx={53.5} cy={12} r={1.8} fill="#FFFFFF" />
+        </g>
+        {[35, 42, 49].map((cx, i) => (
+          <circle
+            key={cx}
+            cx={cx}
+            cy={32}
+            r={1.8}
+            fill={i === activeDot ? '#D4FF00' : '#4E4D45'}
+          />
+        ))}
       </svg>
     );
   }
@@ -175,6 +370,8 @@ export const TopDynamicIsland: React.FC<{
   gazeY?: number;
   width?: number;
   scale?: number;
+  leftAddon?: React.ReactNode;
+  inlineVolume?: number;
   expandedContent?: React.ReactNode;
   rightControls?: React.ReactNode;
 }> = ({
@@ -187,6 +384,8 @@ export const TopDynamicIsland: React.FC<{
   gazeY = 0,
   width = 520,
   scale = 1,
+  leftAddon,
+  inlineVolume,
   expandedContent,
   rightControls,
 }) => {
@@ -221,22 +420,57 @@ export const TopDynamicIsland: React.FC<{
           minHeight: 64,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0, flex: 1 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: 1 }}>
           <AnimatedEyes mode={eyeMode} width={66} height={28} gazeX={gazeX} gazeY={gazeY} />
-          <div
-            style={{
-              fontFamily: FONT_MONO,
-              fontSize: 17,
-              fontWeight: 800,
-              letterSpacing: '0.04em',
-              color: headlineColor,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {headline}
-          </div>
+          {leftAddon}
+          {typeof inlineVolume === 'number' ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
+              <span
+                style={{
+                  fontFamily: FONT_MONO,
+                  fontSize: 15,
+                  fontWeight: 800,
+                  color: COLORS.volt,
+                  flexShrink: 0,
+                }}
+              >
+                VOL {inlineVolume}%
+              </span>
+              <div
+                style={{
+                  flex: 1,
+                  height: 8,
+                  borderRadius: 4,
+                  backgroundColor: '#1E1E1B',
+                  border: '1px solid #383732',
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  style={{
+                    width: `${Math.max(0, Math.min(100, inlineVolume))}%`,
+                    height: '100%',
+                    backgroundColor: COLORS.volt,
+                  }}
+                />
+              </div>
+            </div>
+          ) : (
+            <div
+              style={{
+                fontFamily: FONT_MONO,
+                fontSize: 17,
+                fontWeight: 800,
+                letterSpacing: '0.04em',
+                color: headlineColor,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {headline}
+            </div>
+          )}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>

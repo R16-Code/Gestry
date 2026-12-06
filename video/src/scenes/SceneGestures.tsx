@@ -4,7 +4,6 @@ import {
   COLORS,
   DesktopBackdropGrid,
   FONT_MONO,
-  FONT_SANS,
   SceneBadge,
   TopDynamicIsland,
 } from '../components/NotchVisuals';
@@ -14,11 +13,11 @@ const HAND_PTS: [number, number][] = [
   [125, 250],
   [98, 200],
   [92, 155],
-  [112, 128], // thumb tip 4
+  [112, 128],
   [145, 185],
   [142, 130],
   [136, 98],
-  [124, 114], // index tip 8
+  [124, 114],
   [178, 180],
   [182, 118],
   [186, 76],
@@ -48,36 +47,38 @@ export const SceneGestures: React.FC = () => {
 
   const enter = spring({ frame, fps, config: { damping: 16, stiffness: 140 } });
   const volNum = Math.round(
-    interpolate(frame, [28, 96], [42, 78], {
+    interpolate(frame, [28, 122], [42, 78], {
       extrapolateLeft: 'clamp',
       extrapolateRight: 'clamp',
     })
   );
-  const showingVolume = frame >= 24 && frame <= 112;
-  const handLiftY = interpolate(frame, [28, 96], [18, -32], {
+  const showingVolume = frame >= 24 && frame < 136;
+  const triggerRoutine = frame >= 136;
+  const handLiftY = interpolate(frame, [28, 122], [18, -32], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
-  const pinchGap = interpolate(frame, [28, 60, 96], [28, 12, 12], {
-    extrapolateLeft: 'clamp',
-    extrapolateRight: 'clamp',
-  });
-
-  const fadeOut = interpolate(frame, [166, 180], [1, 0], {
+  const pinchGap = interpolate(frame, [28, 66, 122], [28, 12, 12], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
 
-  const headline = showingVolume
-    ? `VOLUME ${volNum}%`
-    : frame >= 112
-      ? 'MEDIA BERIKUTNYA'
+  const fadeOut = interpolate(frame, [224, 240], [1, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+
+  const headline = triggerRoutine
+    ? 'JALANKAN: MODE KULIAH'
+    : showingVolume
+      ? `VOLUME ${volNum}%`
       : 'MENDETEKSI GESTUR...';
 
   const gesturesList = [
-    { pose: 'TELAPAK TERBUKA', action: 'Putar / Jeda Media', delay: 20 },
-    { pose: 'GESER KANAN / KIRI', action: 'Media Berikutnya / Sebelumnya', delay: 42 },
-    { pose: '1 - 4 JARI KUSTOM', action: 'Scroll · Toggle Gestur · Matikan Kamera', delay: 64 },
+    { pose: 'JEPIT NAIK-TURUN', action: 'Volume Speaker Windows (Halus)', delay: 14 },
+    { pose: 'TELAPAK & GESER', action: 'Play/Pause, Next, Previous, Scroll', delay: 34 },
+    { pose: '1 JARI · KUSTOM', action: 'Jalankan: Mode Kuliah (3 App)', delay: 54 },
+    { pose: '2 JARI · WAKE', action: 'Nyalakan / Matikan Gestur (Lock Volume)', delay: 74 },
   ];
 
   return (
@@ -85,18 +86,19 @@ export const SceneGestures: React.FC = () => {
       <div style={{ width: '100%', height: '100%', opacity: fadeOut }}>
         <TopDynamicIsland
           headline={headline}
-          eyeMode={frame >= 112 && frame <= 140 ? 'happy' : 'hand'}
-          width={560}
+          eyeMode={triggerRoutine ? 'happy' : 'hand'}
+          width={580}
           scale={1.15}
           borderColor={COLORS.volt}
           headlineColor={COLORS.volt}
-          dotColor={COLORS.volt}
+          dotColor={triggerRoutine ? COLORS.good : COLORS.volt}
+          inlineVolume={showingVolume ? volNum : undefined}
         />
 
         <div
           style={{
             position: 'absolute',
-            top: 155,
+            top: 150,
             left: 110,
             right: 110,
             bottom: 70,
@@ -107,10 +109,10 @@ export const SceneGestures: React.FC = () => {
             opacity: enter,
           }}
         >
-          {/* Left: Vector Hand Radar + Live Volume Bar */}
+          {/* Left: Vector Hand Radar + Live Volume Meter */}
           <div
             style={{
-              height: 680,
+              height: 670,
               borderRadius: 10,
               border: `3px solid ${COLORS.chalk}`,
               backgroundColor: COLORS.bgCard,
@@ -123,7 +125,7 @@ export const SceneGestures: React.FC = () => {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontFamily: FONT_MONO, fontSize: 15, fontWeight: 800, color: COLORS.volt }}>
-                MEDIAPIPE LOKAL · JEPIT JARI
+                MEDIAPIPE LOKAL · JEPIT &amp; POSE
               </span>
               <span
                 style={{
@@ -137,7 +139,7 @@ export const SceneGestures: React.FC = () => {
                   color: COLORS.good,
                 }}
               >
-                TANGAN: TERDETEKSI
+                {triggerRoutine ? '1 JARI: MODE KULIAH' : 'TANGAN: TERDETEKSI'}
               </span>
             </div>
 
@@ -188,19 +190,18 @@ export const SceneGestures: React.FC = () => {
               </svg>
             </div>
 
-            {/* Volume Meter */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
                 <span style={{ fontFamily: FONT_MONO, fontSize: 16, fontWeight: 700, color: COLORS.muted }}>
-                  VOLUME SPEAKER WINDOWS
+                  {triggerRoutine ? 'MODE AKTIVITAS TERBUKA' : 'VOLUME SPEAKER WINDOWS'}
                 </span>
-                <span style={{ fontFamily: FONT_MONO, fontSize: 40, fontWeight: 900, color: COLORS.volt }}>
-                  {volNum}%
+                <span style={{ fontFamily: FONT_MONO, fontSize: 38, fontWeight: 900, color: triggerRoutine ? COLORS.good : COLORS.volt }}>
+                  {triggerRoutine ? '3 APP' : `${volNum}%`}
                 </span>
               </div>
               <div
                 style={{
-                  height: 28,
+                  height: 26,
                   width: '100%',
                   borderRadius: 4,
                   border: `2px solid ${COLORS.chalk}`,
@@ -210,50 +211,50 @@ export const SceneGestures: React.FC = () => {
               >
                 <div
                   style={{
-                    width: `${volNum}%`,
+                    width: triggerRoutine ? '100%' : `${volNum}%`,
                     height: '100%',
-                    backgroundColor: COLORS.volt,
+                    backgroundColor: triggerRoutine ? COLORS.good : COLORS.volt,
                   }}
                 />
               </div>
             </div>
           </div>
 
-          {/* Right: Custom Gestures List */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+          {/* Right: Dynamic Mode Binding + Master Lock */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
             <div>
-              <SceneBadge step="02" title="KENDALI GESTUR UDARA TANPA SENTUH" />
+              <SceneBadge step="03" title="GESTUR UDARA & MODE AKTIVITAS" />
               <h2
                 style={{
-                  marginTop: 20,
+                  marginTop: 18,
                   marginBottom: 12,
-                  fontSize: 54,
+                  fontSize: 50,
                   fontWeight: 900,
                   lineHeight: 1.05,
                   letterSpacing: '-0.025em',
                 }}
               >
-                ATUR AUDIO &amp; AKSI HARIAN DARI JARAK DUDUK.
+                KENDALI VOLUME, MEDIA &amp; MODE KERJA TANPA SENTUH.
               </h2>
-              <p style={{ margin: 0, fontSize: 22, color: COLORS.muted, lineHeight: 1.45 }}>
-                Jepit jempol dan telunjuk lalu geser naik-turun untuk mengatur volume sistem
-                secara presisi, atau gunakan pose 1 hingga 4 jari sesuai kebiasaanmu.
+              <p style={{ margin: 0, fontSize: 21, color: COLORS.muted, lineHeight: 1.45 }}>
+                Pasang pose 1–4 jari ke Mode Aktivitas kustommu. Saat kontrol gestur dimatikan,
+                volume jepit otomatis ikut terkunci.
               </p>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginTop: 10 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 4 }}>
               {gesturesList.map((g, idx) => {
                 const cardIn = spring({
                   frame: Math.max(0, frame - g.delay),
                   fps,
                   config: { damping: 16, stiffness: 150 },
                 });
-                const highlighted = idx === 1 && frame >= 112;
+                const highlighted = (idx === 0 && showingVolume) || (idx === 2 && triggerRoutine);
                 return (
                   <div
                     key={g.pose}
                     style={{
-                      padding: '18px 22px',
+                      padding: '16px 20px',
                       borderRadius: 8,
                       border: `2px solid ${highlighted ? COLORS.volt : COLORS.borderSubtle}`,
                       backgroundColor: highlighted ? '#181814' : COLORS.bgCard,
@@ -266,10 +267,10 @@ export const SceneGestures: React.FC = () => {
                       transform: `translateX(${interpolate(cardIn, [0, 1], [36, 0])}px)`,
                     }}
                   >
-                    <span style={{ fontFamily: FONT_MONO, fontSize: 16, fontWeight: 800, color: COLORS.volt }}>
+                    <span style={{ fontFamily: FONT_MONO, fontSize: 15, fontWeight: 800, color: COLORS.volt }}>
                       {g.pose}
                     </span>
-                    <span style={{ fontSize: 19, fontWeight: 700, color: COLORS.ink, textAlign: 'right' }}>
+                    <span style={{ fontSize: 18, fontWeight: 700, color: COLORS.ink, textAlign: 'right' }}>
                       {g.action}
                     </span>
                   </div>

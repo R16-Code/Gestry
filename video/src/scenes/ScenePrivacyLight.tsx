@@ -4,7 +4,6 @@ import {
   COLORS,
   DesktopBackdropGrid,
   FONT_MONO,
-  FONT_SANS,
   SceneBadge,
   TopDynamicIsland,
 } from '../components/NotchVisuals';
@@ -13,28 +12,28 @@ export const ScenePrivacyLight: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
-  const isModePhase = frame >= 76;
-  const peekDetected = frame >= 18 && frame < 76;
-  const curtainOpen = frame >= 24 && frame < 76;
+  const isArchitecturePhase = frame >= 135;
+  const peekDetected = frame >= 18 && frame < 135;
+  const curtainOpen = frame >= 34 && frame < 135;
 
   const curtainAlpha = curtainOpen
-    ? interpolate(frame, [24, 34, 68, 76], [0, 0.96, 0.96, 0], {
+    ? interpolate(frame, [34, 46, 122, 135], [0, 0.96, 0.96, 0], {
         extrapolateLeft: 'clamp',
         extrapolateRight: 'clamp',
       })
     : 0;
 
-  const modeStrength = isModePhase
-    ? spring({ frame: frame - 76, fps, config: { damping: 18, stiffness: 120 } })
+  const modeStrength = isArchitecturePhase
+    ? spring({ frame: frame - 135, fps, config: { damping: 18, stiffness: 120 } })
     : 0;
 
-  const fadeOut = interpolate(frame, [136, 150], [1, 0], {
+  const fadeOut = interpolate(frame, [224, 240], [1, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
 
-  const notchHeadline = isModePhase
-    ? 'MODE KERJA · 3 APP DIBUKA'
+  const notchHeadline = isArchitecturePhase
+    ? '100% LOKAL · ONBOARDING SIAP'
     : peekDetected
       ? 'ADA ORANG MENGINTIP!'
       : 'PEEK GUARD AKTIF';
@@ -44,17 +43,16 @@ export const ScenePrivacyLight: React.FC = () => {
       <div style={{ width: '100%', height: '100%', opacity: fadeOut }}>
         <TopDynamicIsland
           headline={notchHeadline}
-          eyeMode={isModePhase ? 'happy' : peekDetected ? 'peek' : 'idle'}
+          eyeMode={isArchitecturePhase ? 'happy' : peekDetected ? 'peek' : 'idle'}
           gazeX={peekDetected ? 1 : 0}
-          width={560}
+          width={580}
           scale={1.15}
-          borderColor={isModePhase ? COLORS.volt : peekDetected ? COLORS.danger : COLORS.warn}
-          headlineColor={isModePhase ? COLORS.volt : peekDetected ? COLORS.danger : COLORS.ink}
-          dotColor={isModePhase ? COLORS.good : peekDetected ? COLORS.danger : COLORS.warn}
+          borderColor={isArchitecturePhase ? COLORS.good : peekDetected ? COLORS.danger : COLORS.warn}
+          headlineColor={isArchitecturePhase ? COLORS.good : peekDetected ? COLORS.danger : COLORS.ink}
+          dotColor={isArchitecturePhase ? COLORS.good : peekDetected ? COLORS.danger : COLORS.warn}
         />
 
-        {/* Peek Guard Radar + Curtain (Part A) */}
-        {!isModePhase && (
+        {!isArchitecturePhase && (
           <div
             style={{
               position: 'absolute',
@@ -86,7 +84,6 @@ export const ScenePrivacyLight: React.FC = () => {
                 </span>
               </div>
 
-              {/* Face 1 (Main) */}
               <div
                 style={{
                   position: 'absolute',
@@ -114,7 +111,6 @@ export const ScenePrivacyLight: React.FC = () => {
                 </div>
               </div>
 
-              {/* Face 2 (Intruder) */}
               {peekDetected && (
                 <div
                   style={{
@@ -146,7 +142,7 @@ export const ScenePrivacyLight: React.FC = () => {
             </div>
 
             <div>
-              <SceneBadge step="04" title="PEEK GUARD ANTI-INTIP" />
+              <SceneBadge step="06" title="PEEK GUARD ANTI-INTIP" />
               <h2
                 style={{
                   marginTop: 22,
@@ -166,7 +162,6 @@ export const ScenePrivacyLight: React.FC = () => {
           </div>
         )}
 
-        {/* Privacy Curtain Overlay */}
         {curtainAlpha > 0.02 && (
           <div
             style={{
@@ -203,8 +198,7 @@ export const ScenePrivacyLight: React.FC = () => {
           </div>
         )}
 
-        {/* Part B: Mode Aktivitas (Multi-App) + TWS & Wi-Fi */}
-        {isModePhase && (
+        {isArchitecturePhase && (
           <div
             style={{
               position: 'absolute',
@@ -213,74 +207,63 @@ export const ScenePrivacyLight: React.FC = () => {
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              padding: '0 160px',
+              padding: '0 130px',
               textAlign: 'center',
               opacity: modeStrength,
               transform: `translateY(${interpolate(modeStrength, [0, 1], [18, 0])}px)`,
             }}
           >
-            <SceneBadge step="04" title="MODE AKTIVITAS · MULTI-APP & TWS" />
+            <SceneBadge step="06" title="PRIVASI TOTAL & SIAP HARIAN" />
             <h2
               style={{
-                marginTop: 26,
-                marginBottom: 16,
-                fontSize: 64,
+                marginTop: 24,
+                marginBottom: 14,
+                fontSize: 58,
                 fontWeight: 900,
                 lineHeight: 1.05,
                 letterSpacing: '-0.025em',
               }}
             >
-              BUKA PAKET APLIKASI KERJA DALAM 1 KLIK.
+              KAMERA TIDAK PERNAH KELUAR DARI LAPTOP.
             </h2>
-            <p style={{ margin: 0, fontSize: 24, color: COLORS.muted, maxWidth: 920, lineHeight: 1.45 }}>
-              Jalankan WhatsApp, Antigravity, Chrome, Timer Fokus, dan Peek Guard sekaligus—lengkap
-              dengan notifikasi TWS Bluetooth &amp; Wi-Fi Windows.
+            <p style={{ margin: 0, fontSize: 23, color: COLORS.muted, maxWidth: 920, lineHeight: 1.45 }}>
+              Pemrosesan MediaPipe berjalan 100% lokal—lengkap dengan Onboarding 3 langkah,
+              Single-Instance protection, dan Auto-Start di System Tray Windows.
             </p>
             <div
               style={{
-                marginTop: 30,
-                display: 'flex',
-                flexWrap: 'wrap',
-                justifyContent: 'center',
-                gap: 14,
-                fontFamily: FONT_MONO,
-                fontSize: 16,
-                fontWeight: 800,
+                marginTop: 32,
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, 1fr)',
+                gap: 18,
+                width: '100%',
+                maxWidth: 1140,
               }}
             >
-              <span
-                style={{
-                  padding: '10px 18px',
-                  borderRadius: 6,
-                  backgroundColor: COLORS.volt,
-                  color: '#0B0B0A',
-                  border: `2px solid ${COLORS.chalk}`,
-                }}
-              >
-                WHATSAPP · ANTIGRAVITY · CHROME
-              </span>
-              <span
-                style={{
-                  padding: '10px 18px',
-                  borderRadius: 6,
-                  backgroundColor: '#10291B',
-                  color: COLORS.good,
-                  border: `2px solid ${COLORS.good}`,
-                }}
-              >
-                TWS &amp; WI-FI REAL-TIME
-              </span>
-              <span
-                style={{
-                  padding: '10px 18px',
-                  borderRadius: 6,
-                  backgroundColor: COLORS.bgCard,
-                  color: COLORS.ink,
-                  border: `2px solid ${COLORS.borderSubtle}`,
-                }}
-              >
-                AUTO-PEEK · ALT+G
-              </span>
+              {[
+                { label: '01 · ZERO UPLOAD', detail: 'Deteksi Wajah & Tangan Offline', color: COLORS.good },
+                { label: '02 · SINGLE-INSTANCE', detail: 'Fokus Otomatis + Tray Stabil', color: COLORS.volt },
+                { label: '03 · ONBOARDING 3 LANGKAH', detail: 'Siap Pakai Kurang dari 1 Menit', color: COLORS.ink },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  style={{
+                    padding: '20px 22px',
+                    borderRadius: 8,
+                    border: `2px solid ${COLORS.borderSubtle}`,
+                    backgroundColor: COLORS.bgCard,
+                    boxShadow: '6px 6px 0px #000000',
+                    textAlign: 'left',
+                  }}
+                >
+                  <div style={{ fontFamily: FONT_MONO, fontSize: 14, fontWeight: 800, color: item.color }}>
+                    {item.label}
+                  </div>
+                  <div style={{ marginTop: 8, fontSize: 18, fontWeight: 700, color: COLORS.ink }}>
+                    {item.detail}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         )}
