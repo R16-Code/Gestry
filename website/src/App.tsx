@@ -545,7 +545,7 @@ export default function App() {
 
                   <div className="font-mono-num text-xs text-[#B5B0A4] space-y-1">
                     <p>Berkas: {RELEASE_CONFIG.windowsInstallerName}</p>
-                    <p>Versi: v{RELEASE_CONFIG.version} · Ukuran {RELEASE_CONFIG.windowsSizeLabel}</p>
+                    <p>Versi: v{RELEASE_CONFIG.version} Beta · Ukuran {RELEASE_CONFIG.windowsSizeLabel}</p>
                   </div>
 
                   <div className="rounded-[4px] border border-[#FFB800]/60 bg-[#2B2109]/50 p-3 text-xs text-[#F5F2EB] leading-relaxed">
