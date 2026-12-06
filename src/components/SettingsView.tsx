@@ -1,5 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { CompanionState, DailyLog, IslandEvent, UserSettings } from '../core/types';
+import {
+  getWindowsAutostart,
+  isTauriRuntime,
+  setWindowsAutostart,
+} from '../platform/tauriBridge';
 
 interface SettingsViewProps {
   settings: UserSettings;
@@ -30,7 +35,27 @@ export function SettingsView({
   onPreviewMood,
   onTriggerIslandEvent,
 }: SettingsViewProps) {
+  const inTauri = isTauriRuntime();
   const [confirmReset, setConfirmReset] = useState(false);
+  const [autoStartEnabled, setAutoStartEnabled] = useState(false);
+  const [autoStartBusy, setAutoStartBusy] = useState(false);
+
+  useEffect(() => {
+    if (!inTauri) return;
+    getWindowsAutostart().then(setAutoStartEnabled);
+  }, [inTauri]);
+
+  const handleToggleAutoStart = async (checked: boolean) => {
+    setAutoStartBusy(true);
+    const actual = await setWindowsAutostart(checked);
+    setAutoStartEnabled(actual);
+    setAutoStartBusy(false);
+    onTriggerIslandEvent(
+      actual ? 'AUTO-START WINDOWS AKTIF' : 'AUTO-START WINDOWS MATI',
+      actual ? 'good' : 'warn',
+      2200
+    );
+  };
 
   return (
     <div className="space-y-5">
@@ -94,6 +119,19 @@ export function SettingsView({
                 className="w-4 h-4 accent-[#D4FF00]"
               />
             </label>
+
+            {inTauri && (
+              <label className="flex items-center justify-between gap-3 cursor-pointer">
+                <span>Jalankan otomatis saat Windows menyala</span>
+                <input
+                  type="checkbox"
+                  disabled={autoStartBusy}
+                  checked={autoStartEnabled}
+                  onChange={(e) => handleToggleAutoStart(e.target.checked)}
+                  className="w-4 h-4 accent-[#D4FF00] disabled:opacity-50"
+                />
+              </label>
+            )}
 
             <div className="pt-2 border-t border-[#272723] space-y-2">
               <div className="flex items-center justify-between gap-2">

@@ -11,7 +11,16 @@ export type IslandSlide = 'status' | 'music' | 'timer' | 'shelf' | 'ai';
 
 export type IslandPosition = 'top_center' | 'top_right' | 'bottom_center';
 
-export type IslandWindowMode = 'slim' | 'collapsed' | 'expanded';
+export type IslandWindowMode = 'slim' | 'collapsed' | 'hover' | 'expanded';
+
+export interface SystemStatusSummary {
+  batteryPercent: number | null;
+  isCharging: boolean;
+  audioDeviceName: string;
+  audioIsWireless: boolean;
+  wifiConnected: boolean;
+  wifiSsid: string;
+}
 
 export interface IslandEvent {
   id: string;
@@ -83,6 +92,7 @@ export interface SpotifyTrack {
   album: string;
   sourceLabel?: string;
   durationSec: number;
+  thumbnailUrl?: string;
 }
 
 export interface Point2D {

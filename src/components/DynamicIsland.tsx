@@ -9,10 +9,10 @@ import type {
   GestureHoldPreview,
   IslandEvent,
   IslandPosition,
-  IslandSlide,
   IslandWindowMode,
   ShelfItem,
   SpotifyTrack,
+  SystemStatusSummary,
 } from '../core/types';
 import { GestryEyes } from './GestryEyes';
 import {
@@ -28,16 +28,6 @@ import {
   SparkIcon,
   TrashIcon,
 } from './Icons';
-
-const SLIDE_ORDER: IslandSlide[] = ['status', 'music', 'timer', 'shelf', 'ai'];
-
-const SLIDE_LABELS: Record<IslandSlide, string> = {
-  status: 'Status',
-  music: 'Media',
-  timer: 'Timer',
-  shelf: 'Shelf',
-  ai: 'Perintah AI',
-};
 
 type DrawerTab = 'main' | 'timer' | 'ai' | 'shelf';
 
@@ -87,6 +77,7 @@ interface DynamicIslandProps {
   aiProvider: AiProviderId;
   hasAiKey: boolean;
   aiBusy: boolean;
+  systemStatus?: SystemStatusSummary;
   externalDragHover?: boolean;
   shelfDropPulse?: number;
   onToggleCamera: () => void;
@@ -156,6 +147,7 @@ export function DynamicIsland({
   aiProvider,
   hasAiKey,
   aiBusy,
+  systemStatus,
   externalDragHover,
   shelfDropPulse,
   onToggleCamera,
@@ -183,9 +175,6 @@ export function DynamicIsland({
 }: DynamicIslandProps) {
   const [expanded, setExpanded] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('main');
-  const [slide, setSlide] = useState<IslandSlide>('status');
-  const [manualOverrideActive, setManualOverrideActive] = useState(false);
-  const manualOverrideTimerRef = useRef<number | null>(null);
   const [timerDraftMinutes, setTimerDraftMinutes] = useState(String(focusMinutes));
   const [dragHover, setDragHover] = useState(false);
   const [shelfDraft, setShelfDraft] = useState('');
@@ -210,9 +199,6 @@ export function DynamicIsland({
 
   useEffect(() => {
     return () => {
-      if (manualOverrideTimerRef.current !== null) {
-        window.clearTimeout(manualOverrideTimerRef.current);
-      }
       if (hoverGraceTimerRef.current !== null) {
         window.clearTimeout(hoverGraceTimerRef.current);
       }
@@ -239,7 +225,7 @@ export function DynamicIsland({
     (handDetected && airGestureEnabled) ||
     islandEvent?.label === 'MENDETEKSI GESTUR...';
 
-  const contextSlide: IslandSlide = aiBusy
+  const contextSlide = aiBusy
     ? 'ai'
     : focusActive
       ? 'timer'
@@ -247,36 +233,16 @@ export function DynamicIsland({
         ? 'music'
         : focusSessionActive
           ? 'timer'
-          : 'status';
-
-  const effectiveSlide: IslandSlide = manualOverrideActive ? slide : contextSlide;
-
-  const triggerManualOverride = (target: IslandSlide) => {
-    setSlide(target);
-    setManualOverrideActive(true);
-    if (manualOverrideTimerRef.current !== null) {
-      window.clearTimeout(manualOverrideTimerRef.current);
-    }
-    manualOverrideTimerRef.current = window.setTimeout(() => {
-      setManualOverrideActive(false);
-      manualOverrideTimerRef.current = null;
-    }, 7000);
-  };
-
-  const cycleSlide = (dir: -1 | 1, e: React.MouseEvent) => {
-    e.stopPropagation();
-    const idx = SLIDE_ORDER.indexOf(effectiveSlide);
-    const nextIdx = (idx + dir + SLIDE_ORDER.length) % SLIDE_ORDER.length;
-    triggerManualOverride(SLIDE_ORDER[nextIdx]);
-  };
+          : currentTrack
+            ? 'music'
+            : 'status';
 
   const toggleExpanded = () => {
     setExpanded((prev) => {
       const next = !prev;
       if (next) {
-        if (effectiveSlide === 'timer') setDrawerTab('timer');
-        else if (effectiveSlide === 'ai') setDrawerTab('ai');
-        else if (effectiveSlide === 'shelf') setDrawerTab('shelf');
+        if (contextSlide === 'timer') setDrawerTab('timer');
+        else if (contextSlide === 'ai') setDrawerTab('ai');
         else setDrawerTab('main');
       }
       return next;
@@ -285,8 +251,18 @@ export function DynamicIsland({
 
   const isDragHovering = dragHover || Boolean(externalDragHover);
   const sourceLabel = currentTrack?.sourceLabel ?? 'MEDIA';
-
   const isDistractionAlert = Boolean(focusDistracted && focusActive);
+  const isOverriddenByAlert =
+    isDragHovering ||
+    companionState === 'peek_alert' ||
+    isDistractionAlert ||
+    showVolume ||
+    showGestureBanner ||
+    showHoldProgress ||
+    isHandSignaling ||
+    Boolean(islandEvent) ||
+    companionState === 'paused' ||
+    companionState === 'away';
 
   const shouldShowFull =
     expanded ||
@@ -303,15 +279,28 @@ export function DynamicIsland({
     aiBusy;
 
   const isSlimMode = Boolean(autoHideIsland && !shouldShowFull);
+  const isHoverRich = !expanded && !isSlimMode && (islandHovered || hoverGrace);
   const windowMode: IslandWindowMode = expanded
     ? 'expanded'
     : isSlimMode
       ? 'slim'
-      : 'collapsed';
+      : isHoverRich
+        ? 'hover'
+        : 'collapsed';
 
   useEffect(() => {
     onWindowModeChange?.(windowMode);
   }, [windowMode, onWindowModeChange]);
+
+  const showMusicHero = !isOverriddenByAlert && contextSlide === 'music' && Boolean(currentTrack);
+  const fullTrackLabel = currentTrack
+    ? `${sourceLabel} · ${currentTrack.title}${
+        currentTrack.artist && currentTrack.artist.toUpperCase() !== sourceLabel
+          ? ` — ${currentTrack.artist}`
+          : ''
+      }`
+    : '';
+  const shouldMarquee = isHoverRich && showMusicHero && fullTrackLabel.length > 34;
 
   const pillHeadline = (() => {
     if (isDragHovering) return 'LEPAS UNTUK SIMPAN';
@@ -325,10 +314,12 @@ export function DynamicIsland({
     if (companionState === 'paused') return 'KAMERA DIJEDA';
     if (companionState === 'away') return 'KAMU SEDANG PERGI';
 
-    switch (effectiveSlide) {
+    switch (contextSlide) {
       case 'music':
         return currentTrack
-          ? `${sourceLabel} · ${currentTrack.title}`
+          ? isHoverRich
+            ? fullTrackLabel
+            : `${sourceLabel} · ${currentTrack.title}`
           : 'MEDIA · TIDAK ADA AKTIF';
       case 'timer':
         if (focusActive) {
@@ -339,8 +330,6 @@ export function DynamicIsland({
         return focusSessionActive
           ? `TIMER JEDA ${formatClock(focusRemainingSec)}`
           : `TIMER ${formatClock(focusRemainingSec)}`;
-      case 'shelf':
-        return `SHELF (${shelfItems.length} ITEM)`;
       case 'ai':
         return aiBusy ? 'MEMPROSES AI...' : 'TANYA / SURUH AI';
       default:
@@ -355,7 +344,7 @@ export function DynamicIsland({
   const borderColorClass = (() => {
     if (isDragHovering) return 'border-[#D4FF00]';
     if (companionState === 'peek_alert' || isDistractionAlert) return 'border-[#FF4D2E]';
-    if (showGestureBanner || showHoldProgress || isHandSignaling) {
+    if (showVolume || showGestureBanner || showHoldProgress || isHandSignaling) {
       return 'border-[#D4FF00]';
     }
     if (islandEvent) {
@@ -364,25 +353,28 @@ export function DynamicIsland({
       if (islandEvent.tone === 'warn') return 'border-[#FFB800]';
       return 'border-[#D4FF00]';
     }
-    if (effectiveSlide === 'timer' && focusActive) return 'border-[#D4FF00]';
-    if (effectiveSlide === 'music' && isAudioPlaying) return 'border-[#39FF88]';
+    if (contextSlide === 'timer' && focusActive) return 'border-[#D4FF00]';
+    if (contextSlide === 'music' && isAudioPlaying) return 'border-[#39FF88]';
     return 'border-[#F2EFE9]';
   })();
 
   const pillWidth = isSlimMode
-    ? 'w-[144px]'
+    ? 'w-[152px]'
     : expanded
-      ? 'w-[min(94vw,420px)]'
-      : isDragHovering ||
-          isDistractionAlert ||
-          showGestureBanner ||
-          companionState === 'peek_alert' ||
-          Boolean(islandEvent) ||
-          isHandSignaling ||
-          (effectiveSlide === 'music' && isAudioPlaying) ||
-          (effectiveSlide === 'timer' && (focusActive || focusSessionActive))
-        ? 'w-[min(92vw,336px)]'
-        : 'w-[280px]';
+      ? 'w-[min(94vw,436px)]'
+      : isHoverRich
+        ? 'w-[min(94vw,424px)]'
+        : isDragHovering ||
+            isDistractionAlert ||
+            showGestureBanner ||
+            showVolume ||
+            companionState === 'peek_alert' ||
+            Boolean(islandEvent) ||
+            isHandSignaling ||
+            (contextSlide === 'music' && isAudioPlaying) ||
+            (contextSlide === 'timer' && (focusActive || focusSessionActive))
+          ? 'w-[min(92vw,344px)]'
+          : 'w-[292px]';
 
   const trackPct = currentTrack
     ? Math.min(100, Math.round((trackProgressSec / Math.max(currentTrack.durationSec, 1)) * 100))
@@ -588,28 +580,15 @@ export function DynamicIsland({
         ) : (
           <>
             {/* Top Capsule Bar */}
-            <div className="relative flex items-center justify-between gap-1.5 px-2 py-1 min-h-[36px]">
-          {!expanded && (
-            <button
-              type="button"
-              onClick={(e) => cycleSlide(-1, e)}
-              aria-label="Tampilan Dynamic Island sebelumnya"
-              className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 inline-flex items-center justify-center w-6 h-6 rounded-[4px] hover:bg-[#D4FF00] hover:text-[#0B0B0A] text-[#F5F2EB] cursor-pointer shrink-0"
-            >
-              <ChevronLeftIcon className="w-3.5 h-3.5" />
-            </button>
-          )}
-
+            <div className="relative flex items-center justify-between gap-1.5 px-2.5 py-1.5 min-h-[38px]">
           <button
             type="button"
             onClick={toggleExpanded}
             aria-expanded={expanded}
             aria-label={expanded ? 'Tutup semua panel Dynamic Island' : 'Buka semua kontrol Dynamic Island'}
-            className={`flex-1 min-w-0 flex items-center justify-between gap-2 text-left cursor-pointer rounded-[6px] ${
-              expanded ? 'px-1 py-0.5' : 'px-1 py-0.5'
-            }`}
+            className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left cursor-pointer rounded-[6px] px-0.5 py-0.5"
           >
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <GestryEyes
                 mood={
                   isDistractionAlert
@@ -629,6 +608,13 @@ export function DynamicIsland({
                 isDragHover={isDragHovering}
                 size="sm"
               />
+              {!expanded && showMusicHero && currentTrack?.thumbnailUrl && (
+                <img
+                  src={currentTrack.thumbnailUrl}
+                  alt={currentTrack.title}
+                  className="w-[22px] h-[22px] rounded-[4px] object-cover border border-[#383732] shrink-0"
+                />
+              )}
               {expanded ? (
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="text-xs font-extrabold tracking-tight text-[#F5F2EB]">
@@ -642,44 +628,59 @@ export function DynamicIsland({
                   />
                 </div>
               ) : (
-                <p
-                  className={`truncate text-[11px] font-bold tracking-wide ${
-                    companionState === 'peek_alert' || isDistractionAlert
-                      ? 'text-[#FF4D2E]'
-                      : showGestureBanner || showHoldProgress || isHandSignaling
-                        ? 'text-[#D4FF00]'
-                        : islandEvent
-                          ? islandEvent.tone === 'danger'
-                            ? 'text-[#FF4D2E]'
-                            : islandEvent.tone === 'good'
-                              ? 'text-[#39FF88]'
-                              : islandEvent.tone === 'warn'
-                                ? 'text-[#FFB800]'
-                                : 'text-[#D4FF00]'
-                          : effectiveSlide === 'timer' && focusActive
-                            ? 'text-[#D4FF00]'
-                            : effectiveSlide === 'music' && isAudioPlaying
-                              ? 'text-[#39FF88]'
-                              : 'text-[#F5F2EB]'
-                  } font-mono-num`}
-                >
-                  {pillHeadline}
-                </p>
+                <div className="min-w-0 flex-1 overflow-hidden">
+                  <p
+                    className={`${shouldMarquee ? 'island-marquee-track' : 'truncate'} text-[11px] font-bold tracking-wide ${
+                      companionState === 'peek_alert' || isDistractionAlert
+                        ? 'text-[#FF4D2E]'
+                        : showVolume || showGestureBanner || showHoldProgress || isHandSignaling
+                          ? 'text-[#D4FF00]'
+                          : islandEvent
+                            ? islandEvent.tone === 'danger'
+                              ? 'text-[#FF4D2E]'
+                              : islandEvent.tone === 'good'
+                                ? 'text-[#39FF88]'
+                                : islandEvent.tone === 'warn'
+                                  ? 'text-[#FFB800]'
+                                  : 'text-[#D4FF00]'
+                            : contextSlide === 'timer' && focusActive
+                              ? 'text-[#D4FF00]'
+                              : contextSlide === 'music' && isAudioPlaying
+                                ? 'text-[#39FF88]'
+                                : 'text-[#F5F2EB]'
+                    } font-mono-num`}
+                  >
+                    {pillHeadline}
+                  </p>
+                </div>
               )}
             </div>
 
             {!expanded && (
               <div className="flex items-center gap-1.5 shrink-0">
                 {showHoldProgress ? (
-                  <div className="w-8 h-2 border border-[#F2EFE9] bg-[#1E1E1B] overflow-hidden">
+                  <div className="w-10 h-2 border border-[#F2EFE9] bg-[#1E1E1B] overflow-hidden">
                     <div
                       className="h-full bg-[#D4FF00] transition-[width] duration-75"
                       style={{ width: `${Math.round(holdPreview.progress * 100)}%` }}
                     />
                   </div>
+                ) : showVolume && volumeOverlay !== null ? (
+                  <div className="w-14 h-2 rounded-[2px] border border-[#D4FF00] bg-[#1E1E1B] overflow-hidden">
+                    <div
+                      className="h-full bg-[#D4FF00] transition-[width] duration-100"
+                      style={{ width: `${volumeOverlay}%` }}
+                    />
+                  </div>
+                ) : showMusicHero && isAudioPlaying ? (
+                  <span className="inline-flex items-end gap-[2px] h-3" aria-hidden="true">
+                    <span className="island-eq-bar w-[2.5px] h-2 bg-[#39FF88]" style={{ animationDelay: '0ms' }} />
+                    <span className="island-eq-bar w-[2.5px] h-3 bg-[#39FF88]" style={{ animationDelay: '180ms' }} />
+                    <span className="island-eq-bar w-[2.5px] h-2 bg-[#39FF88]" style={{ animationDelay: '340ms' }} />
+                  </span>
                 ) : (
                   <span
-                    className={`w-2.5 h-2.5 border border-[#0B0B0A] ${
+                    className={`w-2 h-2 rounded-[2px] border border-[#0B0B0A] ${
                       !cameraActive || isPaused
                         ? 'bg-[#5A5851]'
                         : companionState === 'peek_alert'
@@ -695,8 +696,8 @@ export function DynamicIsland({
           </button>
 
           {!expanded && (
-            <div className="flex items-center gap-0.5 shrink-0">
-              {effectiveSlide === 'music' && (
+            <div className="flex items-center gap-1 shrink-0">
+              {showMusicHero && (
                 <>
                   <button
                     type="button"
@@ -722,7 +723,7 @@ export function DynamicIsland({
                   </button>
                 </>
               )}
-              {effectiveSlide === 'timer' && (
+              {!isOverriddenByAlert && contextSlide === 'timer' && (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -735,14 +736,6 @@ export function DynamicIsland({
                   {focusActive ? <PauseIcon className="w-3 h-3" /> : <PlayIcon className="w-3 h-3" />}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={(e) => cycleSlide(1, e)}
-                aria-label="Tampilan Dynamic Island berikutnya"
-                className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 inline-flex items-center justify-center w-6 h-6 rounded-[4px] hover:bg-[#D4FF00] hover:text-[#0B0B0A] text-[#F5F2EB] cursor-pointer"
-              >
-                <ChevronRightIcon className="w-3.5 h-3.5" />
-              </button>
             </div>
           )}
 
@@ -768,26 +761,6 @@ export function DynamicIsland({
             </div>
           )}
         </div>
-
-        {/* Hover Slide Dots (Collapsed) */}
-        {!expanded && (
-          <div className="h-0 group-hover:h-3.5 opacity-0 group-hover:opacity-100 transition-all duration-200 flex items-center justify-center gap-1.5 overflow-hidden">
-            {SLIDE_ORDER.map((s) => (
-              <button
-                key={s}
-                type="button"
-                aria-label={`Tampilkan ${SLIDE_LABELS[s]}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  triggerManualOverride(s);
-                }}
-                className={`h-1 transition-all cursor-pointer ${
-                  effectiveSlide === s ? 'w-4 bg-[#D4FF00]' : 'w-1.5 bg-[#5A5851] hover:bg-[#B5B0A4]'
-                }`}
-              />
-            ))}
-          </div>
-        )}
 
         {/* Expanded Compact Tabbed Notch (Zero Scrollbar) */}
         <div
@@ -828,29 +801,51 @@ export function DynamicIsland({
                 })}
               </div>
 
-              {/* Tab 1: Utama (Media + 2x2 Quick Toggles) */}
+              {/* Tab 1: Utama (Media + Album Art + System Status + 2x2 Quick Toggles) */}
               {drawerTab === 'main' && (
-                <div className="space-y-2.5">
+                <div className="space-y-2">
                   <div className="rounded-[5px] border border-[#2C2C27] bg-[#181815] p-2.5 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p
-                          className={`font-mono-num text-[10px] font-bold ${
-                            currentTrack ? 'text-[#39FF88]' : 'text-[#B5B0A4]'
-                          }`}
-                        >
-                          {currentTrack
-                            ? `${sourceLabel} // ${isAudioPlaying ? 'DIPUTAR' : 'JEDA'}`
-                            : 'MEDIA // SIAGA'}
-                        </p>
-                        <p className="text-xs font-bold truncate mt-0.5">
-                          {currentTrack ? currentTrack.title : 'Tidak ada media diputar'}
-                        </p>
-                        <p className="text-[11px] text-[#B5B0A4] truncate">
-                          {currentTrack
-                            ? `${currentTrack.artist}${currentTrack.album ? ` · ${currentTrack.album}` : ''}`
-                            : 'Putar Spotify, Chrome, YouTube, atau VLC'}
-                        </p>
+                    <div className="flex items-center justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                        {currentTrack?.thumbnailUrl ? (
+                          <img
+                            src={currentTrack.thumbnailUrl}
+                            alt={currentTrack.title}
+                            className="w-11 h-11 rounded-[4px] object-cover border border-[#383732] shrink-0"
+                          />
+                        ) : (
+                          <div className="w-11 h-11 rounded-[4px] border border-[#383732] bg-[#0B0B0A] flex items-center justify-center font-mono-num text-xs font-extrabold text-[#D4FF00] shrink-0">
+                            {currentTrack ? sourceLabel.slice(0, 2) : '♪'}
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <p
+                              className={`font-mono-num text-[10px] font-bold truncate ${
+                                currentTrack ? 'text-[#39FF88]' : 'text-[#B5B0A4]'
+                              }`}
+                            >
+                              {currentTrack
+                                ? `${sourceLabel} // ${isAudioPlaying ? 'DIPUTAR' : 'JEDA'}`
+                                : 'MEDIA // SIAGA'}
+                            </p>
+                            {isAudioPlaying && (
+                              <span className="inline-flex items-end gap-[2px] h-2.5 shrink-0" aria-hidden="true">
+                                <span className="island-eq-bar w-[2px] h-1.5 bg-[#39FF88]" style={{ animationDelay: '0ms' }} />
+                                <span className="island-eq-bar w-[2px] h-2.5 bg-[#39FF88]" style={{ animationDelay: '160ms' }} />
+                                <span className="island-eq-bar w-[2px] h-1.5 bg-[#39FF88]" style={{ animationDelay: '320ms' }} />
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-bold truncate mt-0.5">
+                            {currentTrack ? currentTrack.title : 'Tidak ada media diputar'}
+                          </p>
+                          <p className="text-[11px] text-[#B5B0A4] truncate">
+                            {currentTrack
+                              ? `${currentTrack.artist}${currentTrack.album ? ` · ${currentTrack.album}` : ''}`
+                              : 'Putar Spotify, Chrome, YouTube, atau VLC'}
+                          </p>
+                        </div>
                       </div>
 
                       <div className="flex items-center gap-1 shrink-0">
@@ -884,11 +879,63 @@ export function DynamicIsland({
                       </div>
                     </div>
 
-                    <div className="h-1 w-full bg-[#2B2B27] overflow-hidden rounded-[2px]">
-                      <div
-                        className="h-full bg-[#39FF88] transition-[width] duration-300"
-                        style={{ width: `${trackPct}%` }}
-                      />
+                    <div className="space-y-1">
+                      <div className="h-1 w-full bg-[#2B2B27] overflow-hidden rounded-[2px]">
+                        <div
+                          className="h-full bg-[#39FF88] transition-[width] duration-300"
+                          style={{ width: `${trackPct}%` }}
+                        />
+                      </div>
+                      {currentTrack && currentTrack.durationSec > 1 && (
+                        <div className="flex justify-between font-mono-num text-[9px] text-[#7F7B71]">
+                          <span>{formatClock(trackProgressSec)}</span>
+                          <span>{formatClock(currentTrack.durationSec)}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Compact System Status Strip (Battery, Audio/TWS, Wi-Fi) */}
+                  <div className="grid grid-cols-3 gap-1.5 font-mono-num text-[10px]">
+                    <div className="px-2 py-1 rounded-[4px] border border-[#272723] bg-[#0B0B0A] flex items-center justify-between gap-1 truncate">
+                      <span className="text-[#7F7B71]">DAYA</span>
+                      <span
+                        className={`font-bold truncate ${
+                          systemStatus?.isCharging
+                            ? 'text-[#39FF88]'
+                            : systemStatus?.batteryPercent !== null &&
+                                systemStatus?.batteryPercent !== undefined &&
+                                systemStatus.batteryPercent <= 20
+                              ? 'text-[#FF4D2E]'
+                              : 'text-[#F5F2EB]'
+                        }`}
+                      >
+                        {systemStatus?.batteryPercent !== null && systemStatus?.batteryPercent !== undefined
+                          ? `${systemStatus.isCharging ? '⚡' : ''}${systemStatus.batteryPercent}%`
+                          : 'AC'}
+                      </span>
+                    </div>
+                    <div className="px-2 py-1 rounded-[4px] border border-[#272723] bg-[#0B0B0A] flex items-center justify-between gap-1 truncate">
+                      <span className={systemStatus?.audioIsWireless ? 'text-[#39FF88] font-bold' : 'text-[#7F7B71]'}>
+                        {systemStatus?.audioIsWireless ? 'TWS' : 'AUD'}
+                      </span>
+                      <span className="text-[#F5F2EB] font-bold truncate">
+                        {systemStatus?.audioDeviceName
+                          ? systemStatus.audioDeviceName.replace(/\s*\(.*?\)\s*/g, '').slice(0, 9)
+                          : 'Default'}
+                      </span>
+                    </div>
+                    <div className="px-2 py-1 rounded-[4px] border border-[#272723] bg-[#0B0B0A] flex items-center justify-between gap-1 truncate">
+                      <span className="text-[#7F7B71]">NET</span>
+                      <span
+                        className={`font-bold truncate ${
+                          systemStatus?.wifiConnected ? 'text-[#39FF88]' : 'text-[#FF4D2E]'
+                        }`}
+                      >
+                        {systemStatus?.wifiConnected
+                          ? (systemStatus.wifiSsid || 'ONLINE').slice(0, 10)
+                          : 'OFFLINE'}
+                      </span>
                     </div>
                   </div>
 

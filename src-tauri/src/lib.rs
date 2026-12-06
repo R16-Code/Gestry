@@ -18,12 +18,14 @@ use win_media::{
 
 const DASHBOARD_DEFAULT_W: f64 = 960.0;
 const DASHBOARD_DEFAULT_H: f64 = 600.0;
-const ISLAND_SLIM_W: f64 = 160.0;
+const ISLAND_SLIM_W: f64 = 168.0;
 const ISLAND_SLIM_H: f64 = 24.0;
-const ISLAND_COLLAPSED_W: f64 = 346.0;
-const ISLAND_COLLAPSED_H: f64 = 56.0;
-const ISLAND_EXPANDED_W: f64 = 440.0;
-const ISLAND_EXPANDED_H: f64 = 330.0;
+const ISLAND_COLLAPSED_W: f64 = 356.0;
+const ISLAND_COLLAPSED_H: f64 = 52.0;
+const ISLAND_HOVER_W: f64 = 436.0;
+const ISLAND_HOVER_H: f64 = 58.0;
+const ISLAND_EXPANDED_W: f64 = 448.0;
+const ISLAND_EXPANDED_H: f64 = 356.0;
 
 struct IslandLayoutState(Mutex<(String, String)>);
 
@@ -109,6 +111,7 @@ fn position_dashboard_safely(window: &WebviewWindow) {
 fn island_dimensions(mode: &str) -> (f64, f64) {
     match mode {
         "slim" => (ISLAND_SLIM_W, ISLAND_SLIM_H),
+        "hover" => (ISLAND_HOVER_W, ISLAND_HOVER_H),
         "expanded" => (ISLAND_EXPANDED_W, ISLAND_EXPANDED_H),
         _ => (ISLAND_COLLAPSED_W, ISLAND_COLLAPSED_H),
     }
@@ -660,6 +663,75 @@ async fn launch_workspace_routine(
 }
 
 #[tauri::command]
+fn get_windows_autostart() -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let out = std::process::Command::new("reg.exe")
+            .args([
+                "query",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                "/v",
+                "Gestry",
+            ])
+            .creation_flags(0x08000000)
+            .output();
+        return out.map(|o| o.status.success()).unwrap_or(false);
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+#[tauri::command]
+fn set_windows_autostart(enabled: bool) -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        if enabled {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let quoted = format!("\"{}\"", exe.to_string_lossy());
+            let out = std::process::Command::new("reg.exe")
+                .args([
+                    "add",
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                    "/v",
+                    "Gestry",
+                    "/t",
+                    "REG_SZ",
+                    "/d",
+                    &quoted,
+                    "/f",
+                ])
+                .creation_flags(0x08000000)
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !out.status.success() {
+                return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+            }
+            return Ok(true);
+        } else {
+            let _ = std::process::Command::new("reg.exe")
+                .args([
+                    "delete",
+                    r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                    "/v",
+                    "Gestry",
+                    "/f",
+                ])
+                .creation_flags(0x08000000)
+                .output();
+            return Ok(false);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(false)
+    }
+}
+
+#[tauri::command]
 fn toggle_island(app: AppHandle) -> Result<bool, String> {
     if let Some(island) = app.get_webview_window("island") {
         let visible = island.is_visible().unwrap_or(true);
@@ -780,6 +852,8 @@ pub fn run() {
             show_dashboard,
             hide_dashboard,
             toggle_island,
+            get_windows_autostart,
+            set_windows_autostart,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gestry Tauri application");

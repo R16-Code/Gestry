@@ -11,6 +11,7 @@ pub struct WindowsMediaInfo {
     pub is_playing: bool,
     pub position_sec: u64,
     pub duration_sec: u64,
+    pub thumbnail_data_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -21,18 +22,24 @@ pub struct WindowsSystemPulse {
     pub audio_is_wireless: bool,
     pub wifi_connected: bool,
     pub wifi_ssid: String,
+    pub battery_percent: Option<u8>,
+    pub is_charging: bool,
+    pub volume_percent: Option<u8>,
 }
 
 #[cfg(windows)]
 mod platform_impl {
     use super::{WindowsMediaInfo, WindowsSystemPulse};
+    use std::sync::{Mutex, OnceLock};
     use windows::{
         Media::Control::{
             GlobalSystemMediaTransportControlsSession,
             GlobalSystemMediaTransportControlsSessionManager,
+            GlobalSystemMediaTransportControlsSessionMediaProperties,
             GlobalSystemMediaTransportControlsSessionPlaybackStatus,
         },
         Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation},
+        Storage::Streams::DataReader,
         Win32::{
             Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
             Foundation::HWND,
@@ -40,8 +47,11 @@ mod platform_impl {
                 eConsole, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator,
                 MMDeviceEnumerator,
             },
-            System::Com::{
-                CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
+            System::{
+                Com::{
+                    CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
+                },
+                Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
             },
             UI::{
                 Input::KeyboardAndMouse::{
@@ -54,6 +64,66 @@ mod platform_impl {
             },
         },
     };
+
+    static THUMB_CACHE: OnceLock<Mutex<(String, Option<String>)>> = OnceLock::new();
+
+    fn encode_base64_bytes(input: &[u8]) -> String {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::with_capacity(((input.len() + 2) / 3) * 4);
+        for chunk in input.chunks(3) {
+            let b0 = chunk[0] as u32;
+            let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+            let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+            let n = (b0 << 16) | (b1 << 8) | b2;
+            out.push(TABLE[((n >> 18) & 63) as usize] as char);
+            out.push(TABLE[((n >> 12) & 63) as usize] as char);
+            out.push(if chunk.len() > 1 {
+                TABLE[((n >> 6) & 63) as usize] as char
+            } else {
+                '='
+            });
+            out.push(if chunk.len() > 2 {
+                TABLE[(n & 63) as usize] as char
+            } else {
+                '='
+            });
+        }
+        out
+    }
+
+    fn detect_image_mime(bytes: &[u8]) -> &'static str {
+        if bytes.starts_with(&[0x89, 0x50, 0x4E, 0x47]) {
+            "image/png"
+        } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+            "image/webp"
+        } else if bytes.starts_with(b"GIF8") {
+            "image/gif"
+        } else {
+            "image/jpeg"
+        }
+    }
+
+    fn read_thumbnail_data_url(
+        props: &GlobalSystemMediaTransportControlsSessionMediaProperties,
+    ) -> Option<String> {
+        let thumb_ref = props.Thumbnail().ok()?;
+        let stream = thumb_ref.OpenReadAsync().ok()?.get().ok()?;
+        let size = stream.Size().ok()?;
+        if size == 0 || size > 1_500_000 {
+            return None;
+        }
+        let len = size as u32;
+        let reader = DataReader::CreateDataReader(&stream).ok()?;
+        let loaded = reader.LoadAsync(len).ok()?.get().ok()? as usize;
+        if loaded == 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; loaded];
+        reader.ReadBytes(&mut buf).ok()?;
+        let mime = detect_image_mime(&buf);
+        Some(format!("data:{mime};base64,{}", encode_base64_bytes(&buf)))
+    }
 
     fn ensure_com() {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
@@ -96,16 +166,41 @@ mod platform_impl {
             .map(|s| s.to_string_lossy())
             .unwrap_or_default();
 
-        let (title, artist, album) = match session.TryGetMediaPropertiesAsync() {
+        let (title, artist, album, thumbnail_data_url) = match session.TryGetMediaPropertiesAsync()
+        {
             Ok(props_op) => match props_op.get() {
-                Ok(props) => (
-                    props.Title().map(|s| s.to_string_lossy()).unwrap_or_default(),
-                    props.Artist().map(|s| s.to_string_lossy()).unwrap_or_default(),
-                    props.AlbumTitle().map(|s| s.to_string_lossy()).unwrap_or_default(),
-                ),
-                Err(_) => (String::new(), String::new(), String::new()),
+                Ok(props) => {
+                    let title = props.Title().map(|s| s.to_string_lossy()).unwrap_or_default();
+                    let artist = props.Artist().map(|s| s.to_string_lossy()).unwrap_or_default();
+                    let album = props
+                        .AlbumTitle()
+                        .map(|s| s.to_string_lossy())
+                        .unwrap_or_default();
+                    let cache_key = format!("{source_app}|{title}|{artist}");
+                    let thumb = if title.trim().is_empty() {
+                        None
+                    } else {
+                        let cache = THUMB_CACHE.get_or_init(|| Mutex::new((String::new(), None)));
+                        let cached = cache
+                            .lock()
+                            .ok()
+                            .and_then(|g| if g.0 == cache_key { Some(g.1.clone()) } else { None });
+                        match cached {
+                            Some(hit) => hit,
+                            None => {
+                                let fresh = read_thumbnail_data_url(&props);
+                                if let Ok(mut g) = cache.lock() {
+                                    *g = (cache_key, fresh.clone());
+                                }
+                                fresh
+                            }
+                        }
+                    };
+                    (title, artist, album, thumb)
+                }
+                Err(_) => (String::new(), String::new(), String::new(), None),
             },
-            Err(_) => (String::new(), String::new(), String::new()),
+            Err(_) => (String::new(), String::new(), String::new(), None),
         };
 
         let is_playing = session
@@ -138,6 +233,7 @@ mod platform_impl {
             is_playing,
             position_sec,
             duration_sec,
+            thumbnail_data_url,
         }
     }
 
@@ -294,7 +390,7 @@ mod platform_impl {
             }
         }
 
-        // 2. Default Render Audio Device Friendly Name (TWS / Bluetooth / Speaker)
+        // 2. Default Render Audio Device Friendly Name + Master Volume
         unsafe {
             if let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(
                 &MMDeviceEnumerator,
@@ -309,6 +405,13 @@ mod platform_impl {
                                 pulse.audio_is_wireless = detect_wireless_audio(&name);
                                 pulse.audio_device_name = name;
                             }
+                        }
+                    }
+                    if let Ok(endpoint) = device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)
+                    {
+                        if let Ok(scalar) = endpoint.GetMasterVolumeLevelScalar() {
+                            pulse.volume_percent =
+                                Some((scalar.clamp(0.0, 1.0) * 100.0).round() as u8);
                         }
                     }
                 }
@@ -331,6 +434,17 @@ mod platform_impl {
                     }
                 }
             }
+        }
+
+        // 4. Laptop Battery & Charger Status
+        let mut power = SYSTEM_POWER_STATUS::default();
+        if unsafe { GetSystemPowerStatus(&mut power) }.is_ok() {
+            if power.BatteryFlag != 128 && power.BatteryFlag != 255 && power.BatteryLifePercent <= 100
+            {
+                pulse.battery_percent = Some(power.BatteryLifePercent);
+            }
+            pulse.is_charging =
+                power.ACLineStatus == 1 || (power.BatteryFlag != 255 && (power.BatteryFlag & 8) != 0);
         }
 
         pulse

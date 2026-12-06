@@ -10,6 +10,7 @@ import type {
   IslandWindowMode,
   ShelfItem,
   SpotifyTrack,
+  SystemStatusSummary,
 } from '../core/types';
 
 export interface WindowsMediaInfo {
@@ -21,6 +22,7 @@ export interface WindowsMediaInfo {
   isPlaying: boolean;
   positionSec: number;
   durationSec: number;
+  thumbnailDataUrl?: string | null;
 }
 
 export interface WindowsSystemPulse {
@@ -29,6 +31,9 @@ export interface WindowsSystemPulse {
   audioIsWireless: boolean;
   wifiConnected: boolean;
   wifiSsid: string;
+  batteryPercent: number | null;
+  isCharging: boolean;
+  volumePercent: number | null;
 }
 
 export interface InstalledApp {
@@ -66,6 +71,7 @@ export interface IslandStatePayload {
   aiProvider: AiProviderId;
   hasAiKey: boolean;
   aiBusy: boolean;
+  systemStatus: SystemStatusSummary;
 }
 
 export interface DroppedFileInfo {
@@ -343,6 +349,24 @@ export async function revealLocalFile(path: string): Promise<boolean> {
   try {
     await invoke<void>('reveal_local_file', { path });
     return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function getWindowsAutostart(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    return await invoke<boolean>('get_windows_autostart');
+  } catch {
+    return false;
+  }
+}
+
+export async function setWindowsAutostart(enabled: boolean): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    return await invoke<boolean>('set_windows_autostart', { enabled });
   } catch {
     return false;
   }

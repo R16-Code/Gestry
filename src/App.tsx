@@ -50,6 +50,7 @@ import type {
   IslandEvent,
   ShelfItem,
   SpotifyTrack,
+  SystemStatusSummary,
   UserSettings,
   VisionSample,
 } from './core/types';
@@ -156,6 +157,14 @@ export default function App() {
   const [lastAiResult, setLastAiResult] = useState<AiCommandResult | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
   const [islandEvent, setIslandEvent] = useState<IslandEvent | null>(null);
+  const [systemStatus, setSystemStatus] = useState<SystemStatusSummary>({
+    batteryPercent: null,
+    isCharging: false,
+    audioDeviceName: '',
+    audioIsWireless: false,
+    wifiConnected: false,
+    wifiSsid: '',
+  });
 
   // Refs for persistent camera loop
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -186,6 +195,10 @@ export default function App() {
   const focusActiveRef = useRef(focusActive);
   const prevAudioDeviceRef = useRef<string | null>(null);
   const prevWifiKeyRef = useRef<string | null>(null);
+  const prevOsVolumeRef = useRef<number | null>(null);
+  const lastSelfVolumeSetAtRef = useRef(0);
+  const prevChargingRef = useRef<boolean | null>(null);
+  const lowBatteryAlertedRef = useRef(false);
   const wasDistractedRef = useRef(false);
   const lastWatchdogChimeRef = useRef(0);
 
@@ -203,6 +216,7 @@ export default function App() {
           album: winMedia.album.trim(),
           sourceLabel: liveSourceLabel,
           durationSec: Math.max(1, winMedia.durationSec || 180),
+          thumbnailUrl: winMedia.thumbnailDataUrl ?? undefined,
         }
       : null;
   const effectiveAudioPlaying = Boolean(smtcActive && winMedia?.isPlaying);
@@ -278,6 +292,15 @@ export default function App() {
       const pulse = await getWindowsSystemPulse();
       if (!alive || !pulse) return;
 
+      setSystemStatus({
+        batteryPercent: pulse.batteryPercent ?? null,
+        isCharging: Boolean(pulse.isCharging),
+        audioDeviceName: pulse.audioDeviceName.trim(),
+        audioIsWireless: Boolean(pulse.audioIsWireless),
+        wifiConnected: Boolean(pulse.wifiConnected),
+        wifiSsid: pulse.wifiSsid.trim(),
+      });
+
       // 1. Real TWS / Bluetooth / Speaker audio output alerts
       const rawAudio = pulse.audioDeviceName.trim();
       if (rawAudio) {
@@ -311,7 +334,50 @@ export default function App() {
         }
       }
 
-      // 3. Smart Focus Watchdog
+      // 3. Keyboard / OS Volume change popup on Dynamic Island
+      if (typeof pulse.volumePercent === 'number') {
+        const osVol = pulse.volumePercent;
+        if (prevOsVolumeRef.current === null) {
+          prevOsVolumeRef.current = osVol;
+          setVolumePercent(osVol);
+        } else if (prevOsVolumeRef.current !== osVol) {
+          prevOsVolumeRef.current = osVol;
+          if (Date.now() - lastSelfVolumeSetAtRef.current > 950) {
+            setVolumePercent(osVol);
+            setVolumeOverlay(osVol);
+            if (volumeBannerTimerRef.current) window.clearTimeout(volumeBannerTimerRef.current);
+            volumeBannerTimerRef.current = window.setTimeout(() => setVolumeOverlay(null), 1800);
+          }
+        }
+      }
+
+      // 4. Laptop Charger & Low Battery alerts
+      if (pulse.batteryPercent !== null) {
+        const pct = pulse.batteryPercent;
+        if (prevChargingRef.current === null) {
+          prevChargingRef.current = pulse.isCharging;
+        } else if (prevChargingRef.current !== pulse.isCharging) {
+          prevChargingRef.current = pulse.isCharging;
+          if (pulse.isCharging) {
+            lowBatteryAlertedRef.current = false;
+            pushIslandEvent(`CHARGER TERSAMBUNG · ${pct}%`, 'good', 3600);
+            if (settingsRef.current.soundEnabled) playGestureChime();
+          } else {
+            pushIslandEvent(`MODE BATERAI · ${pct}%`, 'warn', 3200);
+          }
+        }
+        if (pct <= 20 && !pulse.isCharging) {
+          if (!lowBatteryAlertedRef.current) {
+            lowBatteryAlertedRef.current = true;
+            pushIslandEvent(`BATERAI RENDAH · ${pct}%`, 'danger', 4500);
+            if (settingsRef.current.soundEnabled) playPeekAlertChime();
+          }
+        } else if (pct > 25 || pulse.isCharging) {
+          lowBatteryAlertedRef.current = false;
+        }
+      }
+
+      // 5. Smart Focus Watchdog
       const curSettings = settingsRef.current;
       if (focusActiveRef.current && curSettings.focusWatchdogEnabled) {
         const titleLower = pulse.activeWindowTitle.trim().toLowerCase();
@@ -342,7 +408,7 @@ export default function App() {
     };
 
     pollPulse();
-    const id = window.setInterval(pollPulse, 1800);
+    const id = window.setInterval(pollPulse, 1000);
     return () => {
       alive = false;
       window.clearInterval(id);
@@ -472,6 +538,8 @@ export default function App() {
   const applyVolume = useCallback(
     (nextVol: number) => {
       const clamped = Math.max(0, Math.min(100, Math.round(nextVol)));
+      lastSelfVolumeSetAtRef.current = Date.now();
+      prevOsVolumeRef.current = clamped;
       setVolumePercent(clamped);
       setVolumeOverlay(clamped);
 
@@ -1168,6 +1236,7 @@ export default function App() {
     aiProvider: settings.aiConfig.provider,
     hasAiKey: Boolean(settings.aiConfig.apiKey.trim()),
     aiBusy,
+    systemStatus,
   };
 
   const islandPayloadRef = useRef(islandPayload);
@@ -1365,6 +1434,7 @@ export default function App() {
           aiProvider={settings.aiConfig.provider}
           hasAiKey={Boolean(settings.aiConfig.apiKey.trim())}
           aiBusy={aiBusy}
+          systemStatus={systemStatus}
           onToggleCamera={() => (cameraStatus === 'ready' ? stopCamera() : startCamera())}
           onTogglePause={() => setIsPaused((p) => !p)}
           onToggleAirGesture={() =>

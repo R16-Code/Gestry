@@ -45,6 +45,14 @@ const INITIAL_ISLAND_STATE: IslandStatePayload = {
   aiProvider: 'gemini',
   hasAiKey: false,
   aiBusy: false,
+  systemStatus: {
+    batteryPercent: null,
+    isCharging: false,
+    audioDeviceName: '',
+    audioIsWireless: false,
+    wifiConnected: false,
+    wifiSsid: '',
+  },
 };
 
 export function IslandWindowApp() {
@@ -149,6 +157,7 @@ export function IslandWindowApp() {
         aiProvider={state.aiProvider}
         hasAiKey={state.hasAiKey}
         aiBusy={state.aiBusy}
+        systemStatus={state.systemStatus}
         externalDragHover={externalDragHover}
         shelfDropPulse={shelfDropPulse}
         onWindowModeChange={setWindowMode}
