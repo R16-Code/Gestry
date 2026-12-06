@@ -1,10 +1,14 @@
 import { DAILY_ACTIONS, DEFAULT_GESTURE_BINDINGS } from './actions';
 import type {
+  ChecklistItem,
+  ClockReminder,
   DailyActionId,
   DailyLog,
   GestureType,
   IslandPosition,
+  QuickSnippet,
   ShelfItem,
+  ToolsWorkspaceState,
   UserSettings,
   WorkspaceRoutine,
 } from './types';
@@ -13,6 +17,7 @@ const KEYS = {
   settings: 'gestry.settings.v4',
   logs: 'gestry.logs.v4',
   shelf: 'gestry.shelf.v1',
+  tools: 'gestry.tools.v1',
 } as const;
 
 export const DEFAULT_ROUTINES: WorkspaceRoutine[] = [
@@ -211,5 +216,82 @@ export function saveShelf(items: ShelfItem[]): void {
     localStorage.setItem(KEYS.shelf, JSON.stringify(items.slice(0, 12)));
   } catch {
     // Ignore
+  }
+}
+
+export const DEFAULT_TOOLS_STATE: ToolsWorkspaceState = {
+  scratchpad: '',
+  checklist: [],
+  snippets: [],
+  recentColors: [],
+  reminders: [],
+};
+
+export function loadToolsState(): ToolsWorkspaceState {
+  try {
+    const raw = localStorage.getItem(KEYS.tools);
+    if (!raw) return { ...DEFAULT_TOOLS_STATE };
+    const parsed = JSON.parse(raw) as Partial<ToolsWorkspaceState>;
+
+    const checklist: ChecklistItem[] = Array.isArray(parsed.checklist)
+      ? parsed.checklist
+          .filter((c): c is ChecklistItem => Boolean(c && typeof c.id === 'string' && typeof c.text === 'string'))
+          .map((c) => ({ id: c.id, text: c.text, done: Boolean(c.done) }))
+          .slice(0, 20)
+      : [];
+
+    const snippets: QuickSnippet[] = Array.isArray(parsed.snippets)
+      ? parsed.snippets
+          .filter(
+            (s): s is QuickSnippet =>
+              Boolean(s && typeof s.id === 'string' && typeof s.label === 'string' && typeof s.content === 'string')
+          )
+          .slice(0, 20)
+      : [];
+
+    const recentColors: string[] = Array.isArray(parsed.recentColors)
+      ? parsed.recentColors.filter((c): c is string => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)).slice(0, 8)
+      : [];
+
+    const reminders: ClockReminder[] = Array.isArray(parsed.reminders)
+      ? parsed.reminders
+          .filter(
+            (r): r is ClockReminder =>
+              Boolean(r && typeof r.id === 'string' && typeof r.timeHHMM === 'string' && typeof r.label === 'string')
+          )
+          .map((r) => ({
+            id: r.id,
+            timeHHMM: r.timeHHMM,
+            label: r.label,
+            enabled: typeof r.enabled === 'boolean' ? r.enabled : true,
+            firedDateKey: typeof r.firedDateKey === 'string' ? r.firedDateKey : undefined,
+          }))
+          .slice(0, 12)
+      : [];
+
+    return {
+      scratchpad: typeof parsed.scratchpad === 'string' ? parsed.scratchpad : '',
+      checklist,
+      snippets,
+      recentColors,
+      reminders,
+    };
+  } catch {
+    return { ...DEFAULT_TOOLS_STATE };
+  }
+}
+
+export function saveToolsState(state: ToolsWorkspaceState): void {
+  try {
+    const capped: ToolsWorkspaceState = {
+      scratchpad: state.scratchpad.slice(0, 6000),
+      checklist: state.checklist.slice(0, 20),
+      snippets: state.snippets.slice(0, 20),
+      recentColors: state.recentColors.slice(0, 8),
+      reminders: state.reminders.slice(0, 12),
+    };
+    localStorage.setItem(KEYS.tools, JSON.stringify(capped));
+  } catch {
+    // Ignore storage errors
   }
 }

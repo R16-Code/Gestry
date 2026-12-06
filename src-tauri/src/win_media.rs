@@ -30,7 +30,10 @@ pub struct WindowsSystemPulse {
 #[cfg(windows)]
 mod platform_impl {
     use super::{WindowsMediaInfo, WindowsSystemPulse};
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, OnceLock,
+    };
     use windows::{
         Media::Control::{
             GlobalSystemMediaTransportControlsSession,
@@ -42,7 +45,8 @@ mod platform_impl {
         Storage::Streams::DataReader,
         Win32::{
             Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
-            Foundation::HWND,
+            Foundation::{HWND, POINT},
+            Graphics::Gdi::{GetDC, GetPixel, ReleaseDC},
             Media::Audio::{
                 eConsole, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator,
                 MMDeviceEnumerator,
@@ -51,21 +55,27 @@ mod platform_impl {
                 Com::{
                     CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
                 },
-                Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS},
+                Power::{
+                    GetSystemPowerStatus, SetThreadExecutionState, ES_CONTINUOUS,
+                    ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SYSTEM_POWER_STATUS,
+                },
             },
             UI::{
                 Input::KeyboardAndMouse::{
-                    RegisterHotKey, SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOD_ALT,
-                    MOD_NOREPEAT, MOUSEEVENTF_WHEEL, MOUSEINPUT,
+                    GetAsyncKeyState, RegisterHotKey, SendInput, INPUT, INPUT_0, INPUT_MOUSE,
+                    MOD_ALT, MOD_NOREPEAT, MOUSEEVENTF_WHEEL, MOUSEINPUT,
                 },
                 WindowsAndMessaging::{
-                    GetForegroundWindow, GetMessageW, GetWindowTextW, MSG, WM_HOTKEY,
+                    GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowTextW, MSG,
+                    WM_HOTKEY,
                 },
             },
         },
     };
 
     static THUMB_CACHE: OnceLock<Mutex<(String, Option<String>)>> = OnceLock::new();
+    static KEEP_AWAKE_ACTIVE: AtomicBool = AtomicBool::new(false);
+    static KEEP_AWAKE_THREAD: OnceLock<()> = OnceLock::new();
 
     fn encode_base64_bytes(input: &[u8]) -> String {
         const TABLE: &[u8; 64] =
@@ -465,6 +475,95 @@ mod platform_impl {
             }
         });
     }
+
+    fn ensure_keep_awake_thread() {
+        KEEP_AWAKE_THREAD.get_or_init(|| {
+            std::thread::spawn(|| {
+                let mut was_active = false;
+                let mut ticks_while_active = 0u32;
+                loop {
+                    let active = KEEP_AWAKE_ACTIVE.load(Ordering::Relaxed);
+                    if active {
+                        if !was_active || ticks_while_active >= 60 {
+                            unsafe {
+                                SetThreadExecutionState(
+                                    ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED,
+                                );
+                            }
+                            ticks_while_active = 0;
+                        } else {
+                            ticks_while_active += 1;
+                        }
+                        was_active = true;
+                    } else if was_active {
+                        unsafe {
+                            SetThreadExecutionState(ES_CONTINUOUS);
+                        }
+                        was_active = false;
+                        ticks_while_active = 0;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                }
+            });
+        });
+    }
+
+    pub fn set_keep_awake_sync(enabled: bool) -> bool {
+        ensure_keep_awake_thread();
+        KEEP_AWAKE_ACTIVE.store(enabled, Ordering::Relaxed);
+        enabled
+    }
+
+    pub fn get_keep_awake_sync() -> bool {
+        KEEP_AWAKE_ACTIVE.load(Ordering::Relaxed)
+    }
+
+    pub fn pick_screen_color_sync<F: Fn(&str)>(on_hover: F) -> Result<Option<String>, String> {
+        let mut waited = 0u32;
+        while (unsafe { GetAsyncKeyState(0x01) } as u16 & 0x8000) != 0 && waited < 600 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            waited += 20;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(80));
+
+        let mut last_hex = String::new();
+        for _ in 0..1500 {
+            if (unsafe { GetAsyncKeyState(0x1B) } as u16 & 0x8000) != 0
+                || (unsafe { GetAsyncKeyState(0x02) } as u16 & 0x8000) != 0
+            {
+                return Ok(None);
+            }
+
+            let mut pt = POINT::default();
+            if unsafe { GetCursorPos(&mut pt) }.is_ok() {
+                let hdc = unsafe { GetDC(HWND::default()) };
+                let cref = unsafe { GetPixel(hdc, pt.x, pt.y) };
+                unsafe { ReleaseDC(HWND::default(), hdc) };
+                if cref.0 != 0xFFFFFFFF {
+                    let r = cref.0 & 0xFF;
+                    let g = (cref.0 >> 8) & 0xFF;
+                    let b = (cref.0 >> 16) & 0xFF;
+                    let hex = format!("#{r:02X}{g:02X}{b:02X}");
+                    if hex != last_hex {
+                        on_hover(&hex);
+                        last_hex = hex;
+                    }
+                }
+            }
+
+            if (unsafe { GetAsyncKeyState(0x01) } as u16 & 0x8000) != 0 {
+                return Ok(if last_hex.is_empty() {
+                    None
+                } else {
+                    Some(last_hex)
+                });
+            }
+
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+
+        Ok(None)
+    }
 }
 
 #[cfg(not(windows))]
@@ -496,9 +595,22 @@ mod platform_impl {
     }
 
     pub fn start_global_hotkey_listener<F: Fn() + Send + 'static>(_on_toggle: F) {}
+
+    pub fn set_keep_awake_sync(_enabled: bool) -> bool {
+        false
+    }
+
+    pub fn get_keep_awake_sync() -> bool {
+        false
+    }
+
+    pub fn pick_screen_color_sync<F: Fn(&str)>(_on_hover: F) -> Result<Option<String>, String> {
+        Ok(None)
+    }
 }
 
 pub use platform_impl::{
-    control_media_sync, get_media_session_sync, get_system_pulse_sync, get_system_volume_sync,
-    scroll_os_sync, set_system_volume_sync, start_global_hotkey_listener,
+    control_media_sync, get_keep_awake_sync, get_media_session_sync, get_system_pulse_sync,
+    get_system_volume_sync, pick_screen_color_sync, scroll_os_sync, set_keep_awake_sync,
+    set_system_volume_sync, start_global_hotkey_listener,
 };

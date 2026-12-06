@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AI_PROVIDERS } from '../core/aiAssistant';
 import { GESTURE_LABELS } from '../core/gestureRecognizer';
+import { DEFAULT_TOOLS_STATE } from '../core/storage';
 import { fileToThumbnailDataUrl, formatBytes } from '../core/thumbnail';
 import type {
   AiChatMessage,
@@ -14,10 +15,12 @@ import type {
   ShelfItem,
   SpotifyTrack,
   SystemStatusSummary,
+  ToolsWorkspaceState,
 } from '../core/types';
 import { GestryEyes, type EyeEventReaction } from './GestryEyes';
 import {
   CameraIcon,
+  CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   ClockIcon,
@@ -30,13 +33,15 @@ import {
   TrashIcon,
 } from './Icons';
 
-type DrawerTab = 'main' | 'timer' | 'ai' | 'shelf';
+type DrawerTab = 'main' | 'timer' | 'ai' | 'shelf' | 'tools';
+type MiniToolTab = 'notes' | 'snippets' | 'color' | 'awake';
 
 const DRAWER_TABS: { id: DrawerTab; label: string }[] = [
   { id: 'main', label: 'Utama' },
   { id: 'timer', label: 'Timer' },
   { id: 'ai', label: 'AI' },
   { id: 'shelf', label: 'Shelf' },
+  { id: 'tools', label: 'Tools' },
 ];
 
 const TIMER_PRESETS = [5, 15, 25, 45];
@@ -81,6 +86,9 @@ interface DynamicIslandProps {
   aiBusy: boolean;
   recentAiMessages?: AiChatMessage[];
   systemStatus?: SystemStatusSummary;
+  toolsState?: ToolsWorkspaceState;
+  keepAwakeEnabled?: boolean;
+  livePickingColor?: string | null;
   externalDragHover?: boolean;
   shelfDropPulse?: number;
   onToggleCamera: () => void;
@@ -107,7 +115,13 @@ interface DynamicIslandProps {
   ) => void;
   onOpenShelfFile?: (path: string) => void;
   onRevealShelfFile?: (path: string) => void;
+  onCopyShelfFile?: (path: string) => Promise<boolean>;
+  onClearShelf?: () => void;
   onRemoveShelfItem: (id: string) => void;
+  onUpdateToolsState?: (next: ToolsWorkspaceState) => void;
+  onToggleKeepAwake?: () => void;
+  onPickScreenColor?: () => Promise<string | null>;
+  onNotifyIsland?: (label: string, tone?: IslandEvent['tone']) => void;
   onExpandedChange?: (expanded: boolean) => void;
   onWindowModeChange?: (mode: IslandWindowMode) => void;
   onOpenDashboard?: () => void;
@@ -153,6 +167,9 @@ export function DynamicIsland({
   aiBusy,
   recentAiMessages = [],
   systemStatus,
+  toolsState = DEFAULT_TOOLS_STATE,
+  keepAwakeEnabled = false,
+  livePickingColor = null,
   externalDragHover,
   shelfDropPulse,
   onToggleCamera,
@@ -174,18 +191,35 @@ export function DynamicIsland({
   onDropShelfData,
   onOpenShelfFile,
   onRevealShelfFile,
+  onCopyShelfFile,
+  onClearShelf,
   onRemoveShelfItem,
+  onUpdateToolsState,
+  onToggleKeepAwake,
+  onPickScreenColor,
+  onNotifyIsland,
   onExpandedChange,
   onWindowModeChange,
   onOpenDashboard,
 }: DynamicIslandProps) {
   const [expanded, setExpanded] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('main');
+  const [timerMode, setTimerMode] = useState<'countdown' | 'reminder'>('countdown');
   const [timerDraftMinutes, setTimerDraftMinutes] = useState(String(focusMinutes));
   const [dragHover, setDragHover] = useState(false);
   const [shelfDraft, setShelfDraft] = useState('');
   const [aiInput, setAiInput] = useState('');
   const [copiedAiId, setCopiedAiId] = useState<string | null>(null);
+  const [miniTool, setMiniTool] = useState<MiniToolTab>('notes');
+  const [miniCheckDraft, setMiniCheckDraft] = useState('');
+  const [miniSnipLabel, setMiniSnipLabel] = useState('');
+  const [miniSnipContent, setMiniSnipContent] = useState('');
+  const [miniRemTime, setMiniRemTime] = useState(() => {
+    const d = new Date(Date.now() + 15 * 60_000);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  });
+  const [miniRemLabel, setMiniRemLabel] = useState('');
+  const [miniCopiedId, setMiniCopiedId] = useState<string | null>(null);
   const [feedbackItemId, setFeedbackItemId] = useState<{ id: string; text: string } | null>(null);
   const [islandHovered, setIslandHovered] = useState(false);
   const [hoverGrace, setHoverGrace] = useState(false);
@@ -268,6 +302,7 @@ export function DynamicIsland({
   const isDistractionAlert = Boolean(focusDistracted && focusActive);
   const isOverriddenByAlert =
     isDragHovering ||
+    Boolean(livePickingColor) ||
     companionState === 'peek_alert' ||
     isDistractionAlert ||
     showVolume ||
@@ -283,6 +318,7 @@ export function DynamicIsland({
     islandHovered ||
     hoverGrace ||
     isDragHovering ||
+    Boolean(livePickingColor) ||
     isDistractionAlert ||
     companionState === 'peek_alert' ||
     showVolume ||
@@ -320,6 +356,7 @@ export function DynamicIsland({
     if (showVolume) return 'volume';
     if (!islandEvent) return null;
     const upper = islandEvent.label.toUpperCase();
+    if (upper.includes('PENGINGAT')) return 'reminder';
     if (upper.includes('CHARGER')) return 'charging';
     if (upper.includes('BATERAI RENDAH')) return 'battery_low';
     if (upper.includes('MODE BATERAI')) return 'battery_unplug';
@@ -332,6 +369,7 @@ export function DynamicIsland({
   })();
 
   const pillHeadline = (() => {
+    if (livePickingColor) return `PILIH WARNA ${livePickingColor} · KLIK KIRI`;
     if (isDragHovering) return 'LEPAS UNTUK SIMPAN';
     if (companionState === 'peek_alert') return 'ADA ORANG MENGINTIP!';
     if (isDistractionAlert) return `EH, LAGI FOKUS! ${formatClock(focusRemainingSec)}`;
@@ -638,7 +676,13 @@ export function DynamicIsland({
                 isDragHover={isDragHovering}
                 size="sm"
               />
-              {!expanded && showMusicHero && currentTrack?.thumbnailUrl && (
+              {!expanded && livePickingColor && (
+                <span
+                  className="w-[20px] h-[20px] rounded-[4px] border border-[#F2EFE9] shrink-0"
+                  style={{ backgroundColor: livePickingColor }}
+                />
+              )}
+              {!expanded && !livePickingColor && showMusicHero && currentTrack?.thumbnailUrl && (
                 <img
                   src={currentTrack.thumbnailUrl}
                   alt={currentTrack.title}
@@ -804,11 +848,11 @@ export function DynamicIsland({
                 isBottom ? 'border-b border-[#272723]' : 'border-t border-[#272723]'
               }`}
             >
-              {/* 4 Mini Tabs */}
+              {/* 5 Mini Tabs */}
               <div
                 role="tablist"
                 aria-label="Tab Dynamic Island"
-                className="grid grid-cols-4 gap-1 p-1 rounded-[5px] bg-[#0B0B0A] border border-[#272723]"
+                className="grid grid-cols-5 gap-1 p-1 rounded-[5px] bg-[#0B0B0A] border border-[#272723]"
               >
                 {DRAWER_TABS.map((t) => {
                   const active = drawerTab === t.id;
@@ -928,7 +972,9 @@ export function DynamicIsland({
                   {/* Compact System Status Strip (Battery, Audio/TWS, Wi-Fi) */}
                   <div className="grid grid-cols-3 gap-1.5 font-mono-num text-[10px]">
                     <div className="px-2 py-1 rounded-[4px] border border-[#272723] bg-[#0B0B0A] flex items-center justify-between gap-1 truncate">
-                      <span className="text-[#7F7B71]">DAYA</span>
+                      <span className={keepAwakeEnabled ? 'text-[#D4FF00] font-bold' : 'text-[#7F7B71]'}>
+                        {keepAwakeEnabled ? 'AWAKE' : 'DAYA'}
+                      </span>
                       <span
                         className={`font-bold truncate ${
                           systemStatus?.isCharging
@@ -1045,87 +1091,247 @@ export function DynamicIsland({
                 </div>
               )}
 
-              {/* Tab 2: Timer */}
+              {/* Tab 2: Timer & Pengingat Jam */}
               {drawerTab === 'timer' && (
-                <div className="rounded-[5px] border border-[#2C2C27] bg-[#181815] p-3 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <ClockIcon className="w-4 h-4 text-[#D4FF00]" />
-                      <span className="font-mono-num text-2xl font-extrabold tracking-tight text-[#D4FF00]">
-                        {formatClock(focusRemainingSec)}
-                      </span>
+                <div className="rounded-[5px] border border-[#2C2C27] bg-[#181815] p-2.5 space-y-2">
+                  <div className="grid grid-cols-2 gap-1 p-0.5 rounded-[4px] bg-[#0B0B0A] border border-[#272723]">
+                    <button
+                      type="button"
+                      onClick={() => setTimerMode('countdown')}
+                      className={`min-h-[24px] rounded-[3px] text-[10px] font-bold cursor-pointer ${
+                        timerMode === 'countdown'
+                          ? 'bg-[#D4FF00] text-[#0B0B0A]'
+                          : 'text-[#B5B0A4] hover:text-[#F5F2EB]'
+                      }`}
+                    >
+                      Hitung Mundur
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTimerMode('reminder')}
+                      className={`min-h-[24px] rounded-[3px] text-[10px] font-bold cursor-pointer ${
+                        timerMode === 'reminder'
+                          ? 'bg-[#D4FF00] text-[#0B0B0A]'
+                          : 'text-[#B5B0A4] hover:text-[#F5F2EB]'
+                      }`}
+                    >
+                      Pengingat Jam ({toolsState.reminders.filter((r) => r.enabled).length})
+                    </button>
+                  </div>
+
+                  {timerMode === 'countdown' ? (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <ClockIcon className="w-4 h-4 text-[#D4FF00]" />
+                          <span className="font-mono-num text-2xl font-extrabold tracking-tight text-[#D4FF00]">
+                            {formatClock(focusRemainingSec)}
+                          </span>
+                        </div>
+                        <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 rounded-[2px] border border-[#383732] bg-[#0B0B0A] text-[#B5B0A4]">
+                          {focusActive ? 'BERJALAN' : focusSessionActive ? 'DIJEDA' : 'SIAP'}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {TIMER_PRESETS.map((mins) => (
+                          <button
+                            key={mins}
+                            type="button"
+                            onClick={() => onSaveFocusMinutes(mins)}
+                            className={`min-h-[26px] rounded-[4px] border text-[11px] font-mono-num font-bold cursor-pointer ${
+                              focusMinutes === mins
+                                ? 'border-[#D4FF00] bg-[#1E1E1B] text-[#D4FF00]'
+                                : 'border-[#383732] bg-[#0B0B0A] text-[#B5B0A4] hover:text-[#F5F2EB]'
+                            }`}
+                          >
+                            {mins}m
+                          </button>
+                        ))}
+                      </div>
+
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const val = Number(timerDraftMinutes);
+                          if (Number.isFinite(val)) onSaveFocusMinutes(val);
+                        }}
+                        className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#272723]"
+                      >
+                        <input
+                          type="number"
+                          min={1}
+                          max={180}
+                          value={timerDraftMinutes}
+                          onChange={(e) => setTimerDraftMinutes(e.target.value)}
+                          aria-label="Durasi timer dalam menit"
+                          className="w-14 rounded-[4px] border border-[#383732] focus:border-[#D4FF00] bg-[#0B0B0A] px-2 py-1 font-mono-num text-xs text-[#F5F2EB]"
+                        />
+                        <span className="text-[11px] text-[#B5B0A4]">mnt</span>
+                        <button
+                          type="submit"
+                          className="min-h-[28px] px-2.5 rounded-[4px] border border-[#383732] bg-[#1E1E1B] hover:border-[#F2EFE9] text-[11px] font-bold cursor-pointer"
+                        >
+                          Simpan
+                        </button>
+                        <div className="flex-1" />
+                        <button
+                          type="button"
+                          onClick={onToggleFocus}
+                          className="min-h-[28px] px-3 rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] text-[11px] font-extrabold cursor-pointer"
+                        >
+                          {focusActive ? 'Jeda' : 'Mulai'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onResetFocus}
+                          className="min-h-[28px] px-2 rounded-[4px] border border-[#383732] bg-[#0B0B0A] hover:border-[#F2EFE9] text-[11px] font-bold text-[#F5F2EB] cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                        {(focusActive || focusSessionActive) && (
+                          <button
+                            type="button"
+                            onClick={onEndFocus}
+                            className="min-h-[28px] px-2 rounded-[4px] border border-[#FF4D2E] bg-[#2E1510] text-[11px] font-bold text-[#FF4D2E] cursor-pointer"
+                          >
+                            Akhiri
+                          </button>
+                        )}
+                      </form>
+                    </>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!/^\d{2}:\d{2}$/.test(miniRemTime)) return;
+                          const label = miniRemLabel.trim() || `Pengingat ${miniRemTime}`;
+                          onUpdateToolsState?.({
+                            ...toolsState,
+                            reminders: [
+                              ...toolsState.reminders,
+                              {
+                                id: `rem-${Date.now().toString(36)}`,
+                                timeHHMM: miniRemTime,
+                                label,
+                                enabled: true,
+                              },
+                            ].slice(0, 12),
+                          });
+                          setMiniRemLabel('');
+                          onNotifyIsland?.(`PENGINGAT DIATUR · ${miniRemTime}`, 'volt');
+                        }}
+                        className="flex gap-1"
+                      >
+                        <input
+                          type="time"
+                          value={miniRemTime}
+                          onChange={(e) => setMiniRemTime(e.target.value)}
+                          className="w-24 rounded-[4px] border border-[#383732] bg-[#0B0B0A] px-1.5 py-1 font-mono-num text-[11px] text-[#F5F2EB]"
+                        />
+                        <input
+                          type="text"
+                          value={miniRemLabel}
+                          onChange={(e) => setMiniRemLabel(e.target.value)}
+                          placeholder="Judul pengingat..."
+                          className="flex-1 min-w-0 rounded-[4px] border border-[#383732] bg-[#0B0B0A] px-2 py-1 text-[11px] text-[#F5F2EB]"
+                        />
+                        <button
+                          type="submit"
+                          className="px-2.5 rounded-[4px] bg-[#D4FF00] text-[#0B0B0A] text-[10px] font-extrabold cursor-pointer"
+                        >
+                          Set
+                        </button>
+                      </form>
+
+                      <div className="flex items-center gap-1.5">
+                        {[10, 30].map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => {
+                              const d = new Date(Date.now() + m * 60_000);
+                              const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                              onUpdateToolsState?.({
+                                ...toolsState,
+                                reminders: [
+                                  ...toolsState.reminders,
+                                  {
+                                    id: `rem-${Date.now().toString(36)}`,
+                                    timeHHMM: hhmm,
+                                    label: `Pengingat +${m} Menit`,
+                                    enabled: true,
+                                  },
+                                ].slice(0, 12),
+                              });
+                              onNotifyIsland?.(`PENGINGAT +${m}M · ${hhmm}`, 'volt');
+                            }}
+                            className="px-2 py-0.5 rounded-[3px] border border-[#383732] bg-[#0B0B0A] text-[10px] font-bold text-[#B5B0A4] hover:text-[#F5F2EB] cursor-pointer"
+                          >
+                            +{m}m
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="max-h-[84px] overflow-y-auto space-y-1 pr-0.5">
+                        {toolsState.reminders.length === 0 ? (
+                          <p className="text-[11px] text-[#B5B0A4] text-center py-3">
+                            Belum ada pengingat jam. Atur jam meeting atau istirahatmu.
+                          </p>
+                        ) : (
+                          toolsState.reminders.map((r) => (
+                            <div
+                              key={r.id}
+                              className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-[4px] bg-[#0B0B0A] border border-[#272723] text-[11px]"
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateToolsState?.({
+                                    ...toolsState,
+                                    reminders: toolsState.reminders.map((x) =>
+                                      x.id === r.id
+                                        ? { ...x, enabled: !x.enabled, firedDateKey: undefined }
+                                        : x
+                                    ),
+                                  })
+                                }
+                                className="flex items-center gap-1.5 min-w-0 flex-1 text-left cursor-pointer"
+                              >
+                                <span
+                                  className={`w-3.5 h-3.5 rounded-[2px] border inline-flex items-center justify-center shrink-0 ${
+                                    r.enabled
+                                      ? 'border-[#39FF88] bg-[#10291B] text-[#39FF88]'
+                                      : 'border-[#383732] bg-[#141412] text-transparent'
+                                  }`}
+                                >
+                                  <CheckIcon className="w-2.5 h-2.5" />
+                                </span>
+                                <span className="font-mono-num font-bold text-[#D4FF00]">{r.timeHHMM}</span>
+                                <span className={`truncate ${r.enabled ? '' : 'line-through text-[#7F7B71]'}`}>
+                                  {r.label}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateToolsState?.({
+                                    ...toolsState,
+                                    reminders: toolsState.reminders.filter((x) => x.id !== r.id),
+                                  })
+                                }
+                                aria-label={`Hapus pengingat ${r.label}`}
+                                className="text-[#7F7B71] hover:text-[#FF4D2E] cursor-pointer p-0.5 shrink-0"
+                              >
+                                <TrashIcon className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ))
+                        )}
+                      </div>
                     </div>
-                    <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 rounded-[2px] border border-[#383732] bg-[#0B0B0A] text-[#B5B0A4]">
-                      {focusActive ? 'BERJALAN' : focusSessionActive ? 'DIJEDA' : 'SIAP'}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-4 gap-1.5">
-                    {TIMER_PRESETS.map((mins) => (
-                      <button
-                        key={mins}
-                        type="button"
-                        onClick={() => onSaveFocusMinutes(mins)}
-                        className={`min-h-[28px] rounded-[4px] border text-[11px] font-mono-num font-bold cursor-pointer ${
-                          focusMinutes === mins
-                            ? 'border-[#D4FF00] bg-[#1E1E1B] text-[#D4FF00]'
-                            : 'border-[#383732] bg-[#0B0B0A] text-[#B5B0A4] hover:text-[#F5F2EB]'
-                        }`}
-                      >
-                        {mins}m
-                      </button>
-                    ))}
-                  </div>
-
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const val = Number(timerDraftMinutes);
-                      if (Number.isFinite(val)) onSaveFocusMinutes(val);
-                    }}
-                    className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#272723]"
-                  >
-                    <input
-                      type="number"
-                      min={1}
-                      max={180}
-                      value={timerDraftMinutes}
-                      onChange={(e) => setTimerDraftMinutes(e.target.value)}
-                      aria-label="Durasi timer dalam menit"
-                      className="w-14 rounded-[4px] border border-[#383732] focus:border-[#D4FF00] bg-[#0B0B0A] px-2 py-1 font-mono-num text-xs text-[#F5F2EB]"
-                    />
-                    <span className="text-[11px] text-[#B5B0A4]">mnt</span>
-                    <button
-                      type="submit"
-                      className="min-h-[28px] px-2.5 rounded-[4px] border border-[#383732] bg-[#1E1E1B] hover:border-[#F2EFE9] text-[11px] font-bold cursor-pointer"
-                    >
-                      Simpan
-                    </button>
-                    <div className="flex-1" />
-                    <button
-                      type="button"
-                      onClick={onToggleFocus}
-                      className="min-h-[28px] px-3 rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] text-[11px] font-extrabold cursor-pointer"
-                    >
-                      {focusActive ? 'Jeda' : 'Mulai'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onResetFocus}
-                      className="min-h-[28px] px-2 rounded-[4px] border border-[#383732] bg-[#0B0B0A] hover:border-[#F2EFE9] text-[11px] font-bold text-[#F5F2EB] cursor-pointer"
-                    >
-                      Reset
-                    </button>
-                    {(focusActive || focusSessionActive) && (
-                      <button
-                        type="button"
-                        onClick={onEndFocus}
-                        className="min-h-[28px] px-2 rounded-[4px] border border-[#FF4D2E] bg-[#2E1510] text-[11px] font-bold text-[#FF4D2E] cursor-pointer"
-                      >
-                        Akhiri
-                      </button>
-                    )}
-                  </form>
+                  )}
                 </div>
               )}
 
@@ -1263,9 +1469,9 @@ export function DynamicIsland({
                 </div>
               )}
 
-              {/* Tab 4: Shelf */}
+              {/* Tab 4: Shelf 2.0 (Native 1-Click Copy + Open + Reveal) */}
               {drawerTab === 'shelf' && (
-                <div className="rounded-[5px] border border-[#2C2C27] bg-[#181815] p-3 space-y-2.5">
+                <div className="rounded-[5px] border border-[#2C2C27] bg-[#181815] p-2.5 space-y-2">
                   <form onSubmit={handleAddDraft} className="flex gap-1.5">
                     <input
                       type="text"
@@ -1276,7 +1482,7 @@ export function DynamicIsland({
                     />
                     <button
                       type="submit"
-                      className="min-h-[32px] px-2.5 rounded-[4px] border border-[#383732] bg-[#1E1E1B] hover:border-[#D4FF00] hover:text-[#D4FF00] text-[11px] font-bold cursor-pointer shrink-0"
+                      className="min-h-[30px] px-2.5 rounded-[4px] border border-[#383732] bg-[#1E1E1B] hover:border-[#D4FF00] hover:text-[#D4FF00] text-[11px] font-bold cursor-pointer shrink-0"
                     >
                       Simpan
                     </button>
@@ -1290,88 +1496,424 @@ export function DynamicIsland({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="min-h-[32px] px-2.5 rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] text-[11px] font-extrabold cursor-pointer shrink-0"
+                      className="min-h-[30px] px-2.5 rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] text-[11px] font-extrabold cursor-pointer shrink-0"
                     >
                       + File
                     </button>
                   </form>
 
                   {shelfItems.length > 0 ? (
-                    <ul className="space-y-1">
-                      {shelfItems.slice(0, 3).map((item) => {
-                        const badgeLabel =
-                          item.kind === 'image'
-                            ? 'FOTO'
-                            : item.kind === 'file'
-                              ? 'FILE'
-                              : item.kind === 'link'
-                                ? 'LINK'
-                                : 'TEKS';
-                        const feedback = feedbackItemId?.id === item.id ? feedbackItemId.text : null;
+                    <div className="space-y-1.5">
+                      <ul className="space-y-1 max-h-[146px] overflow-y-auto pr-0.5">
+                        {shelfItems.slice(0, 6).map((item) => {
+                          const badgeLabel =
+                            item.kind === 'image'
+                              ? 'FOTO'
+                              : item.kind === 'file'
+                                ? 'FILE'
+                                : item.kind === 'link'
+                                  ? 'LINK'
+                                  : 'TEKS';
+                          const feedback = feedbackItemId?.id === item.id ? feedbackItemId.text : null;
 
-                        return (
-                          <li
-                            key={item.id}
-                            className="flex items-center justify-between gap-2 px-2 py-1 rounded-[4px] border border-[#2C2C27] bg-[#0B0B0A] text-[11px]"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => activateItem(item)}
-                              title={
-                                item.filePath
-                                  ? `Klik untuk buka: ${item.filePath}`
-                                  : `Klik untuk salin: ${item.content}`
-                              }
-                              className="flex items-center gap-2 min-w-0 flex-1 text-left text-[#F5F2EB] hover:text-[#D4FF00] cursor-pointer"
+                          const handleCopyShelfItem = async () => {
+                            let ok = false;
+                            if (item.filePath && onCopyShelfFile) {
+                              ok = await onCopyShelfFile(item.filePath);
+                            } else {
+                              await navigator.clipboard?.writeText(item.content).then(
+                                () => {
+                                  ok = true;
+                                },
+                                () => {
+                                  ok = false;
+                                }
+                              );
+                            }
+                            setFeedbackItemId({ id: item.id, text: ok ? 'Tersalin!' : 'Gagal salin' });
+                            window.setTimeout(
+                              () => setFeedbackItemId((cur) => (cur?.id === item.id ? null : cur)),
+                              1400
+                            );
+                          };
+
+                          return (
+                            <li
+                              key={item.id}
+                              className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-[4px] border border-[#2C2C27] bg-[#0B0B0A] text-[11px]"
                             >
-                              {item.kind === 'image' && item.previewUrl ? (
-                                <img
-                                  src={item.previewUrl}
-                                  alt={item.title}
-                                  className="w-6 h-6 rounded-[2px] object-cover border border-[#383732] shrink-0"
-                                />
-                              ) : (
-                                <span className="font-mono-num text-[9px] font-bold px-1.5 py-0.5 rounded-[2px] border border-[#383732] bg-[#181815] text-[#D4FF00] shrink-0">
-                                  {badgeLabel}
-                                </span>
-                              )}
-                              <span className="truncate flex-1">{feedback ?? item.title}</span>
-                              {item.sizeLabel && !feedback && (
-                                <span className="font-mono-num text-[9px] text-[#7F7B71] shrink-0">
-                                  {item.sizeLabel}
-                                </span>
-                              )}
-                            </button>
-
-                            <div className="flex items-center gap-0.5 shrink-0">
-                              {item.filePath && onRevealShelfFile && (
-                                <button
-                                  type="button"
-                                  onClick={() => onRevealShelfFile(item.filePath!)}
-                                  aria-label={`Tampilkan folder ${item.title}`}
-                                  title="Tampilkan di File Explorer"
-                                  className="text-[#B5B0A4] hover:text-[#D4FF00] cursor-pointer p-1"
-                                >
-                                  <FolderIcon className="w-3 h-3" />
-                                </button>
-                              )}
                               <button
                                 type="button"
-                                onClick={() => onRemoveShelfItem(item.id)}
-                                aria-label={`Hapus ${item.title}`}
-                                className="text-[#B5B0A4] hover:text-[#FF4D2E] cursor-pointer p-1"
+                                onClick={() => activateItem(item)}
+                                title={
+                                  item.filePath
+                                    ? `Klik untuk buka: ${item.filePath}`
+                                    : `Klik untuk salin: ${item.content}`
+                                }
+                                className="flex items-center gap-2 min-w-0 flex-1 text-left text-[#F5F2EB] hover:text-[#D4FF00] cursor-pointer"
+                              >
+                                {item.kind === 'image' && item.previewUrl ? (
+                                  <img
+                                    src={item.previewUrl}
+                                    alt={item.title}
+                                    className="w-6 h-6 rounded-[2px] object-cover border border-[#383732] shrink-0"
+                                  />
+                                ) : (
+                                  <span className="font-mono-num text-[9px] font-bold px-1.5 py-0.5 rounded-[2px] border border-[#383732] bg-[#181815] text-[#D4FF00] shrink-0">
+                                    {badgeLabel}
+                                  </span>
+                                )}
+                                <span className="truncate flex-1">{feedback ?? item.title}</span>
+                                {item.sizeLabel && !feedback && (
+                                  <span className="font-mono-num text-[9px] text-[#7F7B71] shrink-0">
+                                    {item.sizeLabel}
+                                  </span>
+                                )}
+                              </button>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={handleCopyShelfItem}
+                                  title="Salin ke clipboard (siap Ctrl+V)"
+                                  className="px-1.5 py-0.5 rounded-[3px] border border-[#383732] hover:border-[#D4FF00] bg-[#141412] font-mono-num text-[9px] font-bold text-[#D4FF00] cursor-pointer"
+                                >
+                                  Copy
+                                </button>
+                                {item.filePath && onRevealShelfFile && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onRevealShelfFile(item.filePath!)}
+                                    aria-label={`Tampilkan folder ${item.title}`}
+                                    title="Tampilkan di File Explorer"
+                                    className="text-[#B5B0A4] hover:text-[#D4FF00] cursor-pointer p-0.5"
+                                  >
+                                    <FolderIcon className="w-3 h-3" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => onRemoveShelfItem(item.id)}
+                                  aria-label={`Hapus ${item.title}`}
+                                  className="text-[#B5B0A4] hover:text-[#FF4D2E] cursor-pointer p-0.5"
+                                >
+                                  <TrashIcon className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      {onClearShelf && (
+                        <div className="flex justify-between items-center text-[10px] text-[#7F7B71]">
+                          <span>Klik Copy lalu Ctrl+V ke WA / Discord / Docs</span>
+                          <button
+                            type="button"
+                            onClick={onClearShelf}
+                            className="font-bold text-[#B5B0A4] hover:text-[#FF4D2E] cursor-pointer"
+                          >
+                            Bersihkan ({shelfItems.length})
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-[#B5B0A4] text-center py-3">
+                      Tarik file, foto, link, atau teks ke atas kapsul untuk simpan &amp; salin cepat.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Tab 5: Daily Micro-Tools (4 focused tools) */}
+              {drawerTab === 'tools' && (
+                <div className="rounded-[5px] border border-[#2C2C27] bg-[#181815] p-2.5 space-y-2">
+                  <div className="grid grid-cols-4 gap-1">
+                    {(
+                      [
+                        { id: 'notes', label: 'Catatan' },
+                        { id: 'snippets', label: 'Snippet' },
+                        { id: 'color', label: 'Warna' },
+                        { id: 'awake', label: keepAwakeEnabled ? 'Awake ON' : 'Awake' },
+                      ] as const
+                    ).map((mt) => (
+                      <button
+                        key={mt.id}
+                        type="button"
+                        onClick={() => setMiniTool(mt.id)}
+                        className={`min-h-[24px] rounded-[3px] border text-[10px] font-bold cursor-pointer ${
+                          miniTool === mt.id
+                            ? 'border-[#D4FF00] bg-[#1E1E1B] text-[#D4FF00]'
+                            : 'border-[#2C2C27] bg-[#0B0B0A] text-[#B5B0A4] hover:text-[#F5F2EB]'
+                        }`}
+                      >
+                        {mt.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* 5A. Scratchpad & Checklist */}
+                  {miniTool === 'notes' && (
+                    <div className="space-y-1.5">
+                      <textarea
+                        rows={2}
+                        value={toolsState.scratchpad}
+                        onChange={(e) =>
+                          onUpdateToolsState?.({ ...toolsState, scratchpad: e.target.value })
+                        }
+                        placeholder="Catatan cepat (auto-save)..."
+                        className="w-full rounded-[4px] border border-[#383732] focus:border-[#D4FF00] bg-[#0B0B0A] px-2 py-1 text-[11px] text-[#F5F2EB] placeholder:text-[#7F7B71] resize-none"
+                      />
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const txt = miniCheckDraft.trim();
+                          if (!txt) return;
+                          onUpdateToolsState?.({
+                            ...toolsState,
+                            checklist: [
+                              ...toolsState.checklist,
+                              { id: `chk-${Date.now().toString(36)}`, text: txt, done: false },
+                            ].slice(0, 20),
+                          });
+                          setMiniCheckDraft('');
+                        }}
+                        className="flex gap-1"
+                      >
+                        <input
+                          type="text"
+                          value={miniCheckDraft}
+                          onChange={(e) => setMiniCheckDraft(e.target.value)}
+                          placeholder="+ Checklist baru..."
+                          className="flex-1 min-w-0 rounded-[4px] border border-[#383732] focus:border-[#D4FF00] bg-[#0B0B0A] px-2 py-1 text-[11px] text-[#F5F2EB]"
+                        />
+                        <button
+                          type="submit"
+                          className="px-2.5 rounded-[4px] bg-[#D4FF00] text-[#0B0B0A] text-[10px] font-extrabold cursor-pointer"
+                        >
+                          Tambah
+                        </button>
+                      </form>
+                      <div className="max-h-[78px] overflow-y-auto space-y-1 pr-0.5">
+                        {toolsState.checklist.map((c) => (
+                          <div
+                            key={c.id}
+                            className="flex items-center justify-between gap-1.5 px-2 py-0.5 rounded-[3px] bg-[#0B0B0A] border border-[#272723] text-[11px]"
+                          >
+                            <label className="flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={c.done}
+                                onChange={() =>
+                                  onUpdateToolsState?.({
+                                    ...toolsState,
+                                    checklist: toolsState.checklist.map((item) =>
+                                      item.id === c.id ? { ...item, done: !item.done } : item
+                                    ),
+                                  })
+                                }
+                                className="w-3 h-3 accent-[#D4FF00]"
+                              />
+                              <span className={`truncate ${c.done ? 'line-through text-[#7F7B71]' : ''}`}>
+                                {c.text}
+                              </span>
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateToolsState?.({
+                                  ...toolsState,
+                                  checklist: toolsState.checklist.filter((item) => item.id !== c.id),
+                                })
+                              }
+                              aria-label={`Hapus ${c.text}`}
+                              className="text-[#7F7B71] hover:text-[#FF4D2E] cursor-pointer p-0.5"
+                            >
+                              <TrashIcon className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 5B. Quick Snippets */}
+                  {miniTool === 'snippets' && (
+                    <div className="space-y-1.5">
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const content = miniSnipContent.trim();
+                          if (!content) return;
+                          onUpdateToolsState?.({
+                            ...toolsState,
+                            snippets: [
+                              {
+                                id: `snp-${Date.now().toString(36)}`,
+                                label: miniSnipLabel.trim() || content.slice(0, 18),
+                                content,
+                              },
+                              ...toolsState.snippets,
+                            ].slice(0, 20),
+                          });
+                          setMiniSnipLabel('');
+                          setMiniSnipContent('');
+                        }}
+                        className="flex gap-1"
+                      >
+                        <input
+                          type="text"
+                          value={miniSnipLabel}
+                          onChange={(e) => setMiniSnipLabel(e.target.value)}
+                          placeholder="Label"
+                          className="w-20 rounded-[4px] border border-[#383732] bg-[#0B0B0A] px-2 py-1 text-[11px] text-[#F5F2EB]"
+                        />
+                        <input
+                          type="text"
+                          value={miniSnipContent}
+                          onChange={(e) => setMiniSnipContent(e.target.value)}
+                          placeholder="Teks sering pakai..."
+                          className="flex-1 min-w-0 rounded-[4px] border border-[#383732] bg-[#0B0B0A] px-2 py-1 text-[11px] text-[#F5F2EB]"
+                        />
+                        <button
+                          type="submit"
+                          className="px-2 rounded-[4px] bg-[#D4FF00] text-[#0B0B0A] text-[10px] font-extrabold cursor-pointer"
+                        >
+                          Pin
+                        </button>
+                      </form>
+                      <div className="max-h-[122px] overflow-y-auto space-y-1 pr-0.5">
+                        {toolsState.snippets.length === 0 ? (
+                          <p className="text-[11px] text-[#B5B0A4] text-center py-6">
+                            Pin email, rekening, atau template chat favoritmu.
+                          </p>
+                        ) : (
+                          toolsState.snippets.map((s) => (
+                            <div
+                              key={s.id}
+                              className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-[4px] bg-[#0B0B0A] border border-[#272723] text-[11px]"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <span className="font-bold text-[#D4FF00] mr-1.5">{s.label}:</span>
+                                <span className="text-[#B5B0A4] truncate">{s.content}</span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(s.content).catch(() => {});
+                                  setMiniCopiedId(s.id);
+                                  onNotifyIsland?.(`DISALIN · ${s.label.toUpperCase()}`, 'good');
+                                  window.setTimeout(
+                                    () => setMiniCopiedId((c) => (c === s.id ? null : c)),
+                                    1100
+                                  );
+                                }}
+                                className="px-1.5 py-0.5 rounded-[3px] border border-[#383732] bg-[#141412] font-mono-num text-[9px] font-bold text-[#39FF88] cursor-pointer shrink-0"
+                              >
+                                {miniCopiedId === s.id ? '✓' : 'Salin'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateToolsState?.({
+                                    ...toolsState,
+                                    snippets: toolsState.snippets.filter((x) => x.id !== s.id),
+                                  })
+                                }
+                                aria-label={`Hapus ${s.label}`}
+                                className="text-[#7F7B71] hover:text-[#FF4D2E] cursor-pointer p-0.5 shrink-0"
                               >
                                 <TrashIcon className="w-3 h-3" />
                               </button>
                             </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : (
-                    <p className="text-[11px] text-[#B5B0A4] text-center py-2">
-                      Tarik file, foto, link, atau teks ke atas kapsul untuk simpan sementara.
-                    </p>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 5C. Native Win32 Screen Color Picker */}
+                  {miniTool === 'color' && (
+                    <div className="space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpanded(false);
+                          onPickScreenColor?.();
+                        }}
+                        className="w-full min-h-[34px] rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] text-xs font-extrabold cursor-pointer"
+                      >
+                        Ambil Warna Layar (Klik Kiri / Esc Batal)
+                      </button>
+
+                      {toolsState.recentColors.length > 0 ? (
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {toolsState.recentColors.map((hex) => (
+                            <button
+                              key={hex}
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(hex).catch(() => {});
+                                setMiniCopiedId(hex);
+                                onNotifyIsland?.(`WARNA DISALIN · ${hex}`, 'good');
+                                window.setTimeout(
+                                  () => setMiniCopiedId((c) => (c === hex ? null : c)),
+                                  1000
+                                );
+                              }}
+                              className="flex items-center gap-1.5 px-1.5 py-1 rounded-[4px] border border-[#383732] hover:border-[#D4FF00] bg-[#0B0B0A] font-mono-num text-[9px] font-bold cursor-pointer"
+                            >
+                              <span
+                                className="w-3 h-3 rounded-[2px] border border-[#F2EFE9]/50 shrink-0"
+                                style={{ backgroundColor: hex }}
+                              />
+                              <span className="truncate">{miniCopiedId === hex ? '✓ OK' : hex}</span>
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[11px] text-[#B5B0A4] text-center py-4">
+                          Arahkan mouse ke piksel mana saja di Windows lalu klik kiri untuk salin HEX.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* 5D. Keep Awake (Cegah Layar Tidur) */}
+                  {miniTool === 'awake' && (
+                    <div className="rounded-[4px] border border-[#2C2C27] bg-[#0B0B0A] p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-extrabold">Keep Awake (Cegah Layar Tidur)</p>
+                          <p className="text-[10px] text-[#B5B0A4] mt-0.5">
+                            {keepAwakeEnabled
+                              ? 'Layar & sistem ditahan tetap aktif untuk presentasi / download.'
+                              : 'Mengikuti jadwal sleep Windows normal.'}
+                          </p>
+                        </div>
+                        <span
+                          className={`font-mono-num text-[10px] font-bold px-2 py-0.5 rounded-[2px] border shrink-0 ${
+                            keepAwakeEnabled
+                              ? 'border-[#39FF88] bg-[#10291B] text-[#39FF88]'
+                              : 'border-[#383732] bg-[#141412] text-[#B5B0A4]'
+                          }`}
+                        >
+                          {keepAwakeEnabled ? 'AKTIF' : 'MATI'}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={onToggleKeepAwake}
+                        className={`w-full min-h-[34px] rounded-[4px] border text-xs font-extrabold cursor-pointer ${
+                          keepAwakeEnabled
+                            ? 'border-[#FF4D2E] bg-[#2E1510] text-[#FF4D2E]'
+                            : 'border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A]'
+                        }`}
+                      >
+                        {keepAwakeEnabled ? 'Matikan Keep Awake' : 'Aktifkan Keep Awake'}
+                      </button>
+                    </div>
                   )}
                 </div>
               )}

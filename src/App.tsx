@@ -17,6 +17,7 @@ import {
 import { PeekGuardCurtain } from './components/PeekGuardCurtain';
 import { RoutinesView } from './components/RoutinesView';
 import { SettingsView } from './components/SettingsView';
+import { ToolsView } from './components/ToolsView';
 import { DAILY_ACTIONS, DEFAULT_GESTURE_BINDINGS } from './core/actions';
 import { runAiCommand } from './core/aiAssistant';
 import { GESTURE_LABELS, GestureRecognizer } from './core/gestureRecognizer';
@@ -28,12 +29,15 @@ import {
 import {
   clearAllLogs,
   createEmptyDailyLog,
+  getTodayKey,
   loadSettings,
   loadShelf,
   loadTodayLog,
+  loadToolsState,
   saveSettings,
   saveShelf,
   saveTodayLog,
+  saveToolsState,
 } from './core/storage';
 import type {
   AiChatMessage,
@@ -52,13 +56,16 @@ import type {
   ShelfItem,
   SpotifyTrack,
   SystemStatusSummary,
+  ToolsWorkspaceState,
   UserSettings,
   VisionSample,
 } from './core/types';
 import { VisionEngine } from './core/visionEngine';
 import {
   controlWindowsMedia,
+  copyFileToClipboard,
   emitIslandState,
+  getKeepAwake,
   getWindowsMediaSession,
   getWindowsSystemPulse,
   getWindowsVolume,
@@ -67,10 +74,13 @@ import {
   launchAppTarget,
   launchWorkspaceRoutine,
   listInstalledApps,
+  listenColorHover,
   listenIslandAction,
   listenIslandReady,
   openExternalTarget,
+  pickScreenColor,
   scrollWindowsOS,
+  setKeepAwake,
   setWindowsVolume,
   type InstalledApp,
   type IslandStatePayload,
@@ -118,6 +128,9 @@ export default function App() {
   const [settings, setSettings] = useState<UserSettings>(() => loadSettings());
   const [todayLog, setTodayLog] = useState<DailyLog>(() => loadTodayLog());
   const [shelfItems, setShelfItems] = useState<ShelfItem[]>(() => loadShelf());
+  const [toolsState, setToolsState] = useState<ToolsWorkspaceState>(() => loadToolsState());
+  const [keepAwakeEnabled, setKeepAwakeEnabled] = useState(false);
+  const [livePickingColor, setLivePickingColor] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<AppView>('home');
 
   // Camera & vision state
@@ -247,6 +260,16 @@ export default function App() {
   }, [shelfItems]);
 
   useEffect(() => {
+    saveToolsState(toolsState);
+  }, [toolsState]);
+
+  const toolsStateRef = useRef(toolsState);
+  toolsStateRef.current = toolsState;
+  const colorPickerBusyRef = useRef(false);
+  const keepAwakeEnabledRef = useRef(keepAwakeEnabled);
+  keepAwakeEnabledRef.current = keepAwakeEnabled;
+
+  useEffect(() => {
     return () => {
       streamRef.current?.getTracks().forEach((t) => t.stop());
       visionRef.current?.dispose();
@@ -269,6 +292,115 @@ export default function App() {
     },
     []
   );
+
+  // Check clock reminders every 5 seconds and fire Dynamic Island alert when HH:MM matches
+  useEffect(() => {
+    const checkReminders = () => {
+      const state = toolsStateRef.current;
+      if (state.reminders.length === 0) return;
+      const now = new Date();
+      const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      const todayKey = getTodayKey();
+      const due = state.reminders.filter(
+        (r) => r.enabled && r.timeHHMM === hhmm && r.firedDateKey !== todayKey
+      );
+      if (due.length === 0) return;
+
+      const dueIds = new Set(due.map((r) => r.id));
+      setToolsState((prev) => ({
+        ...prev,
+        reminders: prev.reminders.map((r) =>
+          dueIds.has(r.id) ? { ...r, firedDateKey: todayKey } : r
+        ),
+      }));
+
+      const firstDue = due[0];
+      pushIslandEvent(`PENGINGAT · ${firstDue.label.toUpperCase()}`, 'volt', 6500);
+      if (settingsRef.current.soundEnabled) playFocusDone();
+      setTodayLog((prev) => ({
+        ...prev,
+        recentActions: [
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            title: `Pengingat ${firstDue.timeHHMM}`,
+            detail: firstDue.label,
+            timestamp: Date.now(),
+          },
+          ...prev.recentActions,
+        ].slice(0, 20),
+      }));
+    };
+
+    checkReminders();
+    const id = window.setInterval(checkReminders, 5000);
+    return () => window.clearInterval(id);
+  }, [pushIslandEvent]);
+
+  // Keep Awake initial sync + Native Win32 color picker live hover stream
+  useEffect(() => {
+    if (!inTauri) return;
+    getKeepAwake().then(setKeepAwakeEnabled);
+    let unlistenColor: (() => void) | undefined;
+    listenColorHover((hex) => setLivePickingColor(hex)).then((fn) => {
+      unlistenColor = fn;
+    });
+    return () => {
+      unlistenColor?.();
+    };
+  }, [inTauri]);
+
+  const handleToggleKeepAwake = useCallback(async () => {
+    const next = !keepAwakeEnabledRef.current;
+    const actual = inTauri ? await setKeepAwake(next) : next;
+    setKeepAwakeEnabled(actual);
+    pushIslandEvent(
+      actual ? 'KEEP AWAKE AKTIF · LAYAR NYALA' : 'KEEP AWAKE MATI',
+      actual ? 'good' : 'warn',
+      2800
+    );
+  }, [inTauri, pushIslandEvent]);
+
+  const handlePickScreenColor = useCallback(async (): Promise<string | null> => {
+    if (colorPickerBusyRef.current) return null;
+    colorPickerBusyRef.current = true;
+    try {
+      let picked: string | null = null;
+      if (inTauri) {
+        pushIslandEvent('ARAHKAN & KLIK KIRI WARNA...', 'volt', 30000);
+        picked = await pickScreenColor();
+      } else {
+        const EyeDropperCtor = (
+          window as unknown as {
+            EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> };
+          }
+        ).EyeDropper;
+        if (EyeDropperCtor) {
+          const res = await new EyeDropperCtor().open();
+          picked = res?.sRGBHex ?? null;
+        }
+      }
+      setLivePickingColor(null);
+      if (picked) {
+        const hex = picked.toUpperCase();
+        navigator.clipboard?.writeText(hex).catch(() => {});
+        setToolsState((prev) => ({
+          ...prev,
+          recentColors: [hex, ...prev.recentColors.filter((c) => c.toUpperCase() !== hex)].slice(0, 8),
+        }));
+        pushIslandEvent(`WARNA DISALIN · ${hex}`, 'good', 3000);
+        if (settingsRef.current.soundEnabled) playGestureChime();
+        return hex;
+      }
+      pushIslandEvent('AMBIL WARNA DIBATALKAN', 'warn', 1800);
+      return null;
+    } catch {
+      setLivePickingColor(null);
+      pushIslandEvent('AMBIL WARNA DIBATALKAN', 'warn', 1800);
+      return null;
+    } finally {
+      colorPickerBusyRef.current = false;
+    }
+  }, [inTauri, pushIslandEvent]);
 
   // Listen to browser online/offline connectivity events (web fallback)
   useEffect(() => {
@@ -1293,6 +1425,9 @@ export default function App() {
     aiBusy,
     recentAiMessages: aiMessages.slice(-4),
     systemStatus,
+    toolsState,
+    keepAwakeEnabled,
+    livePickingColor,
   };
 
   const islandPayloadRef = useRef(islandPayload);
@@ -1322,6 +1457,11 @@ export default function App() {
       meta?: { filePath?: string; previewUrl?: string; sizeLabel?: string }
     ) => void;
     onRemoveShelfItem: (id: string) => void;
+    onClearShelf: () => void;
+    onUpdateToolsState: (next: ToolsWorkspaceState) => void;
+    onToggleKeepAwake: () => void;
+    onPickScreenColor: () => Promise<string | null>;
+    onNotifyIsland: (label: string, tone?: IslandEvent['tone']) => void;
   } | null>(null);
 
   islandActionHandlersRef.current = {
@@ -1346,6 +1486,11 @@ export default function App() {
     onDropShelfData: handleDropShelfData,
     onRemoveShelfItem: (id) =>
       setShelfItems((prev) => prev.filter((i) => i.id !== id)),
+    onClearShelf: () => setShelfItems([]),
+    onUpdateToolsState: (next) => setToolsState(next),
+    onToggleKeepAwake: handleToggleKeepAwake,
+    onPickScreenColor: handlePickScreenColor,
+    onNotifyIsland: (label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200),
   };
 
   // Sync live state to always-on-top Tauri Dynamic Island window
@@ -1427,6 +1572,21 @@ export default function App() {
         case 'remove_shelf':
           h.onRemoveShelfItem(action.id);
           break;
+        case 'clear_shelf':
+          h.onClearShelf();
+          break;
+        case 'update_tools_state':
+          h.onUpdateToolsState(action.toolsState);
+          break;
+        case 'toggle_keep_awake':
+          h.onToggleKeepAwake();
+          break;
+        case 'pick_screen_color':
+          h.onPickScreenColor();
+          break;
+        case 'notify_island':
+          h.onNotifyIsland(action.label, action.tone);
+          break;
       }
     }).then((fn) => {
       unlistenAction = fn;
@@ -1497,6 +1657,9 @@ export default function App() {
           aiBusy={aiBusy}
           recentAiMessages={aiMessages.slice(-4)}
           systemStatus={systemStatus}
+          toolsState={toolsState}
+          keepAwakeEnabled={keepAwakeEnabled}
+          livePickingColor={livePickingColor}
           onClearAiChat={handleClearAiChat}
           onToggleCamera={() => (cameraStatus === 'ready' ? stopCamera() : startCamera())}
           onTogglePause={() => setIsPaused((p) => !p)}
@@ -1518,7 +1681,13 @@ export default function App() {
           onRunAiPrompt={handleRunAiPrompt}
           onOpenAiSettings={() => setActiveView('ai')}
           onDropShelfData={handleDropShelfData}
+          onCopyShelfFile={copyFileToClipboard}
+          onClearShelf={() => setShelfItems([])}
           onRemoveShelfItem={(id) => setShelfItems((prev) => prev.filter((i) => i.id !== id))}
+          onUpdateToolsState={setToolsState}
+          onToggleKeepAwake={handleToggleKeepAwake}
+          onPickScreenColor={handlePickScreenColor}
+          onNotifyIsland={(label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200)}
         />
       )}
 
@@ -1553,12 +1722,13 @@ export default function App() {
 
             <nav
               aria-label="Navigasi utama"
-              className="grid grid-cols-2 sm:grid-cols-5 md:grid-cols-1 gap-1.5"
+              className="grid grid-cols-2 sm:grid-cols-6 md:grid-cols-1 gap-1.5"
             >
               {(
                 [
                   { id: 'home', label: 'Ringkasan', Icon: GridIcon },
                   { id: 'routines', label: 'Mode Aktivitas', Icon: SparkIcon },
+                  { id: 'tools', label: 'Tools Harian', Icon: GridIcon },
                   { id: 'gestures', label: 'Gestur', Icon: HandWaveIcon },
                   { id: 'ai', label: 'Asisten AI', Icon: SparkIcon },
                   { id: 'settings', label: 'Pengaturan', Icon: SlidersIcon },
@@ -1667,6 +1837,7 @@ export default function App() {
                 focusSessionActive={focusSessionActive}
                 focusMinutes={settings.focusMinutes}
                 focusRemainingSec={focusRemainingSec}
+                reminders={toolsState.reminders}
                 isAudioPlaying={effectiveAudioPlaying}
                 aiBusy={aiBusy}
                 currentTrack={currentTrack}
@@ -1686,6 +1857,10 @@ export default function App() {
                 onSaveFocusMinutes={handleSaveFocusMinutes}
                 onResetFocus={handleResetFocus}
                 onEndFocus={handleEndFocus}
+                onSaveReminders={(reminders) =>
+                  setToolsState((prev) => ({ ...prev, reminders }))
+                }
+                onNotifyIsland={(label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200)}
                 onToggleRawCamera={() =>
                   updateSettings({ showRawCamera: !settings.showRawCamera })
                 }
@@ -1703,6 +1878,18 @@ export default function App() {
                 installedApps={installedApps}
                 onSaveRoutines={(routines) => updateSettings({ routines })}
                 onRunRoutine={handleRunRoutine}
+              />
+            )}
+
+            {activeView === 'tools' && (
+              <ToolsView
+                toolsState={toolsState}
+                keepAwakeEnabled={keepAwakeEnabled}
+                livePickingColor={livePickingColor}
+                onUpdateToolsState={setToolsState}
+                onToggleKeepAwake={handleToggleKeepAwake}
+                onPickScreenColor={handlePickScreenColor}
+                onNotifyIsland={(label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200)}
               />
             )}
 

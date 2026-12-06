@@ -6,14 +6,15 @@ use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, LogicalSize, Manager, PhysicalPosition, Position, Size, WebviewWindow, WindowEvent,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Position, Size, WebviewWindow,
+    WindowEvent,
 };
 use serde::{Deserialize, Serialize};
 use tauri_plugin_opener::OpenerExt;
 use win_media::{
-    control_media_sync, get_media_session_sync, get_system_pulse_sync, get_system_volume_sync,
-    scroll_os_sync, set_system_volume_sync, start_global_hotkey_listener, WindowsMediaInfo,
-    WindowsSystemPulse,
+    control_media_sync, get_keep_awake_sync, get_media_session_sync, get_system_pulse_sync,
+    get_system_volume_sync, pick_screen_color_sync, scroll_os_sync, set_keep_awake_sync,
+    set_system_volume_sync, start_global_hotkey_listener, WindowsMediaInfo, WindowsSystemPulse,
 };
 
 const DASHBOARD_DEFAULT_W: f64 = 960.0;
@@ -25,7 +26,7 @@ const ISLAND_COLLAPSED_H: f64 = 52.0;
 const ISLAND_HOVER_W: f64 = 436.0;
 const ISLAND_HOVER_H: f64 = 58.0;
 const ISLAND_EXPANDED_W: f64 = 448.0;
-const ISLAND_EXPANDED_H: f64 = 376.0;
+const ISLAND_EXPANDED_H: f64 = 384.0;
 
 struct IslandLayoutState(Mutex<(String, String)>);
 
@@ -274,6 +275,72 @@ fn reveal_local_file(app: AppHandle, path: String) -> Result<(), String> {
     app.opener()
         .reveal_item_in_dir(&path)
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn copy_file_to_clipboard(path: String) -> Result<String, String> {
+    let target = path.trim().to_string();
+    if target.is_empty() || !std::path::Path::new(&target).exists() {
+        return Err("File atau folder tidak ditemukan".to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let script = r#"
+$p = $env:GESTRY_CLIP_PATH
+if (-not $p -or -not (Test-Path -LiteralPath $p)) { throw 'Missing file' }
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+$data = New-Object System.Windows.Forms.DataObject
+$col = New-Object System.Collections.Specialized.StringCollection
+$null = $col.Add($p)
+$data.SetFileDropList($col)
+$ext = [System.IO.Path]::GetExtension($p).ToLowerInvariant()
+if ($ext -in @('.png', '.jpg', '.jpeg', '.bmp', '.gif')) {
+    $src = $null
+    try {
+        $src = [System.Drawing.Image]::FromFile($p)
+        $bmp = New-Object System.Drawing.Bitmap($src)
+        $data.SetImage($bmp)
+    } finally {
+        if ($src) { $src.Dispose() }
+    }
+}
+[System.Windows.Forms.Clipboard]::SetDataObject($data, $true)
+"#;
+            let out = std::process::Command::new("powershell.exe")
+                .args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-STA",
+                    "-WindowStyle",
+                    "Hidden",
+                    "-Command",
+                    script,
+                ])
+                .env("GESTRY_CLIP_PATH", &target)
+                .creation_flags(0x08000000)
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !out.status.success() {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                return Err(if err.is_empty() {
+                    "Gagal menyalin file ke clipboard".to_string()
+                } else {
+                    err
+                });
+            }
+            return Ok(target);
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = target;
+            Err("Clipboard file hanya didukung di Windows".to_string())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -732,6 +799,30 @@ fn set_windows_autostart(enabled: bool) -> Result<bool, String> {
 }
 
 #[tauri::command]
+fn get_keep_awake() -> bool {
+    get_keep_awake_sync()
+}
+
+#[tauri::command]
+fn set_keep_awake(enabled: bool) -> bool {
+    set_keep_awake_sync(enabled)
+}
+
+#[tauri::command]
+async fn pick_screen_color(app: AppHandle) -> Result<Option<String>, String> {
+    let app_for_hover = app.clone();
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        pick_screen_color_sync(|hex| {
+            let _ = app_for_hover.emit("gestry://color-hover", Some(hex.to_string()));
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let _ = app.emit("gestry://color-hover", Option::<String>::None);
+    res
+}
+
+#[tauri::command]
 fn toggle_island(app: AppHandle) -> Result<bool, String> {
     if let Some(island) = app.get_webview_window("island") {
         let visible = island.is_visible().unwrap_or(true);
@@ -847,6 +938,7 @@ pub fn run() {
             inspect_dropped_file,
             open_local_file,
             reveal_local_file,
+            copy_file_to_clipboard,
             configure_island_window,
             resize_island,
             show_dashboard,
@@ -854,6 +946,9 @@ pub fn run() {
             toggle_island,
             get_windows_autostart,
             set_windows_autostart,
+            get_keep_awake,
+            set_keep_awake,
+            pick_screen_color,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gestry Tauri application");

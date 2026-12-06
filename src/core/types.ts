@@ -204,6 +204,34 @@ export interface DailyLog {
   recentActions: ActionLogEntry[];
 }
 
-export type AppView = 'home' | 'routines' | 'gestures' | 'ai' | 'settings';
+export type AppView = 'home' | 'routines' | 'tools' | 'gestures' | 'ai' | 'settings';
 
 export type CameraStatus = 'off' | 'loading' | 'ready' | 'error';
+
+export interface ChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface QuickSnippet {
+  id: string;
+  label: string;
+  content: string;
+}
+
+export interface ClockReminder {
+  id: string;
+  timeHHMM: string;
+  label: string;
+  enabled: boolean;
+  firedDateKey?: string;
+}
+
+export interface ToolsWorkspaceState {
+  scratchpad: string;
+  checklist: ChecklistItem[];
+  snippets: QuickSnippet[];
+  recentColors: string[];
+  reminders: ClockReminder[];
+}

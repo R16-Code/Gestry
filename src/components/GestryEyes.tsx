@@ -10,7 +10,8 @@ export type EyeEventReaction =
   | 'bluetooth'
   | 'wifi_on'
   | 'wifi_off'
-  | 'volume';
+  | 'volume'
+  | 'reminder';
 
 interface GestryEyesProps {
   mood: EyeMood;
@@ -430,6 +431,28 @@ export function GestryEyes({
           {renderSolidBlock(49, 10, 21, 16, 4.5, '#D4FF00', { glint: true })}
           <rect x={4} y={26 - barH} width={3.5} height={barH} rx={1.5} fill="#D4FF00" />
           <rect x={76.5} y={26 - barH} width={3.5} height={barH} rx={1.5} fill="#D4FF00" />
+        </g>
+      );
+    }
+
+    if (eventReaction === 'reminder') {
+      const bounce = animTick % 2 === 1 ? -2.5 : 0;
+      const leftSparkle = animTick % 2 === 0;
+      return (
+        <g style={{ filter: 'drop-shadow(0 0 3px rgba(212, 255, 0, 0.55))' }}>
+          <g transform={`translate(0, ${bounce})`}>
+            {renderSolidBlock(14, 7, 22, 21, 5.5, '#D4FF00', { glint: true, doubleGlint: true })}
+            {renderSolidBlock(48, 7, 22, 21, 5.5, '#D4FF00', { glint: true, doubleGlint: true })}
+          </g>
+          <polygon
+            points={leftSparkle ? '6,6 9,11 6,16 3,11' : '78,6 81,11 78,16 75,11'}
+            fill="#39FF88"
+          />
+          <polygon
+            points={leftSparkle ? '78,18 80,22 78,26 76,22' : '6,18 8,22 6,26 4,22'}
+            fill="#F5F2EB"
+            opacity={0.9}
+          />
         </g>
       );
     }

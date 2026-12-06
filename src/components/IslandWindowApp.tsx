@@ -4,6 +4,7 @@ import { createThumbnailDataUrl } from '../core/thumbnail';
 import type { IslandWindowMode } from '../core/types';
 import {
   configureIslandWindow,
+  copyFileToClipboard,
   emitIslandAction,
   emitIslandReady,
   inspectDroppedFile,
@@ -13,6 +14,7 @@ import {
   showDashboardWindow,
   type IslandStatePayload,
 } from '../platform/tauriBridge';
+import { DEFAULT_TOOLS_STATE } from '../core/storage';
 import { DynamicIsland } from './DynamicIsland';
 
 const INITIAL_ISLAND_STATE: IslandStatePayload = {
@@ -54,6 +56,9 @@ const INITIAL_ISLAND_STATE: IslandStatePayload = {
     wifiConnected: false,
     wifiSsid: '',
   },
+  toolsState: DEFAULT_TOOLS_STATE,
+  keepAwakeEnabled: false,
+  livePickingColor: null,
 };
 
 export function IslandWindowApp() {
@@ -160,6 +165,9 @@ export function IslandWindowApp() {
         aiBusy={state.aiBusy}
         recentAiMessages={state.recentAiMessages}
         systemStatus={state.systemStatus}
+        toolsState={state.toolsState}
+        keepAwakeEnabled={state.keepAwakeEnabled}
+        livePickingColor={state.livePickingColor}
         onClearAiChat={() => emitIslandAction({ type: 'clear_ai_chat' })}
         externalDragHover={externalDragHover}
         shelfDropPulse={shelfDropPulse}
@@ -201,7 +209,16 @@ export function IslandWindowApp() {
         }
         onOpenShelfFile={(path) => openLocalFile(path)}
         onRevealShelfFile={(path) => revealLocalFile(path)}
+        onCopyShelfFile={(path) => copyFileToClipboard(path)}
+        onClearShelf={() => emitIslandAction({ type: 'clear_shelf' })}
         onRemoveShelfItem={(id) => emitIslandAction({ type: 'remove_shelf', id })}
+        onUpdateToolsState={(toolsState) => emitIslandAction({ type: 'update_tools_state', toolsState })}
+        onToggleKeepAwake={() => emitIslandAction({ type: 'toggle_keep_awake' })}
+        onPickScreenColor={async () => {
+          await emitIslandAction({ type: 'pick_screen_color' });
+          return null;
+        }}
+        onNotifyIsland={(label, tone) => emitIslandAction({ type: 'notify_island', label, tone })}
       />
     </div>
   );

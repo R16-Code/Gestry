@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { GESTURE_LABELS } from '../core/gestureRecognizer';
 import type {
   CameraStatus,
+  ClockReminder,
   CompanionState,
   GestureHoldPreview,
+  IslandEvent,
   SpotifyTrack,
   VisionSample,
   WorkspaceRoutine,
@@ -11,6 +13,7 @@ import type {
 import { GestryEyes } from './GestryEyes';
 import {
   CameraIcon,
+  CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   ClockIcon,
@@ -19,6 +22,7 @@ import {
   PlayIcon,
   ShieldIcon,
   SparkIcon,
+  TrashIcon,
   VolumeIcon,
 } from './Icons';
 
@@ -41,6 +45,7 @@ interface DailyHomeProps {
   focusSessionActive: boolean;
   focusMinutes: number;
   focusRemainingSec: number;
+  reminders: ClockReminder[];
   isAudioPlaying: boolean;
   aiBusy: boolean;
   currentTrack: SpotifyTrack | null;
@@ -56,6 +61,8 @@ interface DailyHomeProps {
   onSaveFocusMinutes: (minutes: number) => void;
   onResetFocus: () => void;
   onEndFocus: () => void;
+  onSaveReminders: (reminders: ClockReminder[]) => void;
+  onNotifyIsland: (label: string, tone?: IslandEvent['tone']) => void;
   onToggleRawCamera: () => void;
   onToggleAudio: () => void;
   onNextTrack: () => void;
@@ -90,6 +97,7 @@ export function DailyHome({
   focusSessionActive,
   focusMinutes,
   focusRemainingSec,
+  reminders,
   isAudioPlaying,
   aiBusy,
   currentTrack,
@@ -105,6 +113,8 @@ export function DailyHome({
   onSaveFocusMinutes,
   onResetFocus,
   onEndFocus,
+  onSaveReminders,
+  onNotifyIsland,
   onToggleRawCamera,
   onToggleAudio,
   onNextTrack,
@@ -113,6 +123,12 @@ export function DailyHome({
   onPointerGaze,
 }: DailyHomeProps) {
   const [timerDraftMinutes, setTimerDraftMinutes] = useState(String(focusMinutes));
+  const [timerTabMode, setTimerTabMode] = useState<'countdown' | 'reminder'>('countdown');
+  const [remTimeDraft, setRemTimeDraft] = useState(() => {
+    const d = new Date(Date.now() + 15 * 60_000);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  });
+  const [remLabelDraft, setRemLabelDraft] = useState('');
   const radarCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -488,74 +504,225 @@ export function DailyHome({
             </div>
 
             <div className="pt-3 border-t border-[#272723] space-y-2.5">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
                   <ClockIcon className="w-4 h-4 text-[var(--accent)] shrink-0" />
-                  <div>
-                    <p className="text-sm font-bold">Timer Fokus</p>
-                    <p className="font-mono-num text-xs text-[var(--accent)] font-bold">
-                      {formatClock(focusRemainingSec)}
-                    </p>
-                  </div>
+                  <p className="text-sm font-bold">Timer &amp; Pengingat</p>
                 </div>
-                <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 rounded-[2px] border border-[#383732] bg-[#0B0B0A] text-[var(--ink-muted)]">
-                  {focusActive ? 'BERJALAN' : focusSessionActive ? 'DIJEDA' : 'SIAP'}
-                </span>
-              </div>
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const val = Number(timerDraftMinutes);
-                  if (Number.isFinite(val)) onSaveFocusMinutes(val);
-                }}
-                className="flex flex-wrap items-center gap-1.5"
-              >
-                <input
-                  type="number"
-                  min={1}
-                  max={180}
-                  value={timerDraftMinutes}
-                  onChange={(e) => setTimerDraftMinutes(e.target.value)}
-                  aria-label="Atur durasi timer fokus (menit)"
-                  className="w-16 rounded-[4px] border border-[#383732] focus:border-[var(--accent)] bg-[#0B0B0A] px-2.5 py-1 font-mono-num text-xs text-[var(--ink)]"
-                />
-                <span className="text-xs text-[var(--ink-muted)]">mnt</span>
-                <button
-                  type="submit"
-                  className="brutal-btn min-h-[30px] px-2.5 py-1 rounded-[4px] bg-[var(--surface-subtle)] text-[11px] font-bold cursor-pointer"
-                >
-                  Simpan
-                </button>
-                <div className="flex-1" />
-                <button
-                  type="button"
-                  onClick={onToggleFocus}
-                  className={`min-h-[30px] px-3 py-1 rounded-[4px] border text-xs font-extrabold cursor-pointer ${
-                    focusActive
-                      ? 'bg-[var(--accent)] border-[var(--border)] text-[#0B0B0A]'
-                      : 'bg-[#0B0B0A] border-[#383732] hover:border-[var(--accent)] text-[var(--ink)]'
-                  }`}
-                >
-                  {focusActive ? 'Jeda' : 'Mulai'}
-                </button>
-                <button
-                  type="button"
-                  onClick={onResetFocus}
-                  className="min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[#383732] bg-[#0B0B0A] hover:border-[var(--border)] text-xs font-bold text-[var(--ink)] cursor-pointer"
-                >
-                  Reset
-                </button>
-                {(focusActive || focusSessionActive) && (
+                <div className="inline-flex rounded-[4px] border border-[#2C2C27] bg-[#0B0B0A] p-0.5 text-[10px] font-bold">
                   <button
                     type="button"
-                    onClick={onEndFocus}
-                    className="min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[var(--danger)] bg-[var(--danger-soft)] text-xs font-bold text-[var(--danger)] cursor-pointer"
+                    onClick={() => setTimerTabMode('countdown')}
+                    className={`px-2 py-0.5 rounded-[3px] cursor-pointer ${
+                      timerTabMode === 'countdown'
+                        ? 'bg-[#D4FF00] text-[#0B0B0A]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
                   >
-                    Akhiri
+                    Timer ({formatClock(focusRemainingSec)})
                   </button>
-                )}
-              </form>
+                  <button
+                    type="button"
+                    onClick={() => setTimerTabMode('reminder')}
+                    className={`px-2 py-0.5 rounded-[3px] cursor-pointer ${
+                      timerTabMode === 'reminder'
+                        ? 'bg-[#D4FF00] text-[#0B0B0A]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    Pengingat ({reminders.filter((r) => r.enabled).length})
+                  </button>
+                </div>
+              </div>
+
+              {timerTabMode === 'countdown' ? (
+                <>
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="font-mono-num text-base text-[var(--accent)] font-extrabold">
+                      {formatClock(focusRemainingSec)}
+                    </p>
+                    <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 rounded-[2px] border border-[#383732] bg-[#0B0B0A] text-[var(--ink-muted)]">
+                      {focusActive ? 'BERJALAN' : focusSessionActive ? 'DIJEDA' : 'SIAP'}
+                    </span>
+                  </div>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const val = Number(timerDraftMinutes);
+                      if (Number.isFinite(val)) onSaveFocusMinutes(val);
+                    }}
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    <input
+                      type="number"
+                      min={1}
+                      max={180}
+                      value={timerDraftMinutes}
+                      onChange={(e) => setTimerDraftMinutes(e.target.value)}
+                      aria-label="Atur durasi timer fokus (menit)"
+                      className="w-16 rounded-[4px] border border-[#383732] focus:border-[var(--accent)] bg-[#0B0B0A] px-2.5 py-1 font-mono-num text-xs text-[var(--ink)]"
+                    />
+                    <span className="text-xs text-[var(--ink-muted)]">mnt</span>
+                    <button
+                      type="submit"
+                      className="brutal-btn min-h-[30px] px-2.5 py-1 rounded-[4px] bg-[var(--surface-subtle)] text-[11px] font-bold cursor-pointer"
+                    >
+                      Simpan
+                    </button>
+                    <div className="flex-1" />
+                    <button
+                      type="button"
+                      onClick={onToggleFocus}
+                      className={`min-h-[30px] px-3 py-1 rounded-[4px] border text-xs font-extrabold cursor-pointer ${
+                        focusActive
+                          ? 'bg-[var(--accent)] border-[var(--border)] text-[#0B0B0A]'
+                          : 'bg-[#0B0B0A] border-[#383732] hover:border-[var(--accent)] text-[var(--ink)]'
+                      }`}
+                    >
+                      {focusActive ? 'Jeda' : 'Mulai'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onResetFocus}
+                      className="min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[#383732] bg-[#0B0B0A] hover:border-[var(--border)] text-xs font-bold text-[var(--ink)] cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                    {(focusActive || focusSessionActive) && (
+                      <button
+                        type="button"
+                        onClick={onEndFocus}
+                        className="min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[var(--danger)] bg-[var(--danger-soft)] text-xs font-bold text-[var(--danger)] cursor-pointer"
+                      >
+                        Akhiri
+                      </button>
+                    )}
+                  </form>
+                </>
+              ) : (
+                <div className="space-y-2">
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!/^\d{2}:\d{2}$/.test(remTimeDraft)) return;
+                      const label = remLabelDraft.trim() || `Pengingat ${remTimeDraft}`;
+                      onSaveReminders(
+                        [
+                          ...reminders,
+                          {
+                            id: `rem-${Date.now().toString(36)}`,
+                            timeHHMM: remTimeDraft,
+                            label,
+                            enabled: true,
+                          },
+                        ].slice(0, 12)
+                      );
+                      setRemLabelDraft('');
+                      onNotifyIsland(`PENGINGAT DIATUR · ${remTimeDraft}`, 'volt');
+                    }}
+                    className="flex gap-1.5"
+                  >
+                    <input
+                      type="time"
+                      value={remTimeDraft}
+                      onChange={(e) => setRemTimeDraft(e.target.value)}
+                      aria-label="Jam pengingat"
+                      className="w-24 rounded-[4px] border border-[#383732] bg-[#0B0B0A] px-2 py-1 font-mono-num text-xs text-[var(--ink)]"
+                    />
+                    <input
+                      type="text"
+                      value={remLabelDraft}
+                      onChange={(e) => setRemLabelDraft(e.target.value)}
+                      placeholder="Judul pengingat..."
+                      className="flex-1 min-w-0 rounded-[4px] border border-[#383732] bg-[#0B0B0A] px-2.5 py-1 text-xs text-[var(--ink)]"
+                    />
+                    <button
+                      type="submit"
+                      className="brutal-btn-accent min-h-[30px] px-2.5 rounded-[4px] text-[11px] font-extrabold cursor-pointer shrink-0"
+                    >
+                      Set
+                    </button>
+                  </form>
+
+                  <div className="flex gap-1.5">
+                    {[10, 30].map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => {
+                          const d = new Date(Date.now() + m * 60_000);
+                          const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                          onSaveReminders(
+                            [
+                              ...reminders,
+                              {
+                                id: `rem-${Date.now().toString(36)}`,
+                                timeHHMM: hhmm,
+                                label: `Pengingat +${m} Menit`,
+                                enabled: true,
+                              },
+                            ].slice(0, 12)
+                          );
+                          onNotifyIsland(`PENGINGAT +${m}M · ${hhmm}`, 'volt');
+                        }}
+                        className="px-2 py-0.5 rounded-[3px] border border-[#383732] bg-[#0B0B0A] text-[10px] font-bold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                      >
+                        +{m}m
+                      </button>
+                    ))}
+                  </div>
+
+                  {reminders.length > 0 && (
+                    <div className="space-y-1 max-h-24 overflow-y-auto pr-0.5">
+                      {reminders.map((r) => (
+                        <div
+                          key={r.id}
+                          className="flex items-center justify-between gap-2 px-2 py-1 rounded-[4px] border border-[#272723] bg-[#0B0B0A] text-[11px]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSaveReminders(
+                                reminders.map((x) =>
+                                  x.id === r.id
+                                    ? { ...x, enabled: !x.enabled, firedDateKey: undefined }
+                                    : x
+                                )
+                              )
+                            }
+                            className="flex items-center gap-1.5 min-w-0 flex-1 text-left cursor-pointer"
+                          >
+                            <span
+                              className={`w-3.5 h-3.5 rounded-[2px] border inline-flex items-center justify-center shrink-0 ${
+                                r.enabled
+                                  ? 'border-[#39FF88] bg-[#10291B] text-[#39FF88]'
+                                  : 'border-[#383732] bg-[#141412] text-transparent'
+                              }`}
+                            >
+                              <CheckIcon className="w-2.5 h-2.5" />
+                            </span>
+                            <span className="font-mono-num font-bold text-[var(--accent)]">
+                              {r.timeHHMM}
+                            </span>
+                            <span className={`truncate ${r.enabled ? '' : 'line-through text-[#7F7B71]'}`}>
+                              {r.label}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onSaveReminders(reminders.filter((x) => x.id !== r.id))}
+                            aria-label={`Hapus ${r.label}`}
+                            className="text-[#7F7B71] hover:text-[#FF4D2E] cursor-pointer p-0.5"
+                          >
+                            <TrashIcon className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="pt-3 border-t border-[#272723] flex items-center justify-between gap-3">

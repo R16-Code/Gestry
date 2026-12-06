@@ -12,6 +12,7 @@ import type {
   ShelfItem,
   SpotifyTrack,
   SystemStatusSummary,
+  ToolsWorkspaceState,
 } from '../core/types';
 
 export interface WindowsMediaInfo {
@@ -74,6 +75,9 @@ export interface IslandStatePayload {
   aiBusy: boolean;
   recentAiMessages: AiChatMessage[];
   systemStatus: SystemStatusSummary;
+  toolsState: ToolsWorkspaceState;
+  keepAwakeEnabled: boolean;
+  livePickingColor: string | null;
 }
 
 export interface DroppedFileInfo {
@@ -111,7 +115,12 @@ export type IslandActionMessage =
       previewUrl?: string;
       sizeLabel?: string;
     }
-  | { type: 'remove_shelf'; id: string };
+  | { type: 'remove_shelf'; id: string }
+  | { type: 'clear_shelf' }
+  | { type: 'update_tools_state'; toolsState: ToolsWorkspaceState }
+  | { type: 'toggle_keep_awake' }
+  | { type: 'pick_screen_color' }
+  | { type: 'notify_island'; label: string; tone?: IslandEvent['tone'] };
 
 const EVENT_ISLAND_STATE = 'gestry://island-state';
 const EVENT_ISLAND_ACTION = 'gestry://island-action';
@@ -357,6 +366,16 @@ export async function revealLocalFile(path: string): Promise<boolean> {
   }
 }
 
+export async function copyFileToClipboard(path: string): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    await invoke<string>('copy_file_to_clipboard', { path });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function getWindowsAutostart(): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   try {
@@ -373,4 +392,38 @@ export async function setWindowsAutostart(enabled: boolean): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export async function getKeepAwake(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    return await invoke<boolean>('get_keep_awake');
+  } catch {
+    return false;
+  }
+}
+
+export async function setKeepAwake(enabled: boolean): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    return await invoke<boolean>('set_keep_awake', { enabled });
+  } catch {
+    return false;
+  }
+}
+
+export async function pickScreenColor(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<string | null>('pick_screen_color');
+  } catch {
+    return null;
+  }
+}
+
+export async function listenColorHover(
+  handler: (hex: string | null) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<string | null>('gestry://color-hover', (evt) => handler(evt.payload ?? null));
 }
