@@ -1,7 +1,7 @@
 {
   "name": "gestry",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local-first posture, 20-20-20 eye-break, and touchless air-gesture companion with an interactive Dynamic Island.",
   "type": "module",
   "scripts": {

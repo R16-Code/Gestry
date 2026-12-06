@@ -9,7 +9,7 @@ import {
 } from './components/Icons';
 import { RELEASE_CONFIG } from './config/release';
 
-type PreviewScene = 'media' | 'timer' | 'hand' | 'peek';
+type PreviewScene = 'media' | 'timer' | 'hand' | 'charger' | 'peek';
 
 const PREVIEW_SCENES: Record<
   PreviewScene,
@@ -21,16 +21,19 @@ const PREVIEW_SCENES: Record<
     eyeColor: string;
     eyeShape: 'arch' | 'block' | 'visor' | 'angry';
     caption: string;
+    albumArt?: boolean;
   }
 > = {
   media: {
-    label: 'Media Aktif',
+    label: 'Media & Album Art',
     pillText: 'SPOTIFY · Tulus - Hati-Hati di Jalan',
     border: 'border-[#39FF88]',
     text: 'text-[#39FF88]',
     eyeColor: '#39FF88',
     eyeShape: 'arch',
-    caption: 'Otomatis mendeteksi Spotify, Chrome, YouTube, Netflix, atau VLC dari Windows SMTC.',
+    albumArt: true,
+    caption:
+      'Hover Dynamic Island untuk menampilkan Album Art mini, equalizer 3-bar, judul lengkap, dan kontrol Play/Pause/Next dari Spotify, YouTube, atau VLC.',
   },
   timer: {
     label: 'Timer Fokus',
@@ -39,7 +42,8 @@ const PREVIEW_SCENES: Record<
     text: 'text-[#D4FF00]',
     eyeColor: '#D4FF00',
     eyeShape: 'block',
-    caption: 'Dynamic Island otomatis berubah menjadi hitung mundur timer kustom saat sesi berjalan.',
+    caption:
+      'Dynamic Island menampilkan hitung mundur timer kustom dan Pengingat Jam harian otomatis tepat waktu.',
   },
   hand: {
     label: 'Deteksi Tangan',
@@ -48,7 +52,18 @@ const PREVIEW_SCENES: Record<
     text: 'text-[#D4FF00]',
     eyeColor: '#D4FF00',
     eyeShape: 'visor',
-    caption: 'Mata berubah ke mode visor #D4FF00 saat webcam lokal mendeteksi tanganmu.',
+    caption:
+      'Mata berubah ke mode visor #D4FF00 saat webcam lokal mendeteksi tangan untuk volume jepit atau menjalankan Mode Aktivitas.',
+  },
+  charger: {
+    label: 'Status OS',
+    pillText: 'CHARGER TERSAMBUNG · 85%',
+    border: 'border-[#D4FF00]',
+    text: 'text-[#D4FF00]',
+    eyeColor: '#D4FF00',
+    eyeShape: 'block',
+    caption:
+      '8 ekspresi mata adaptif bereaksi real-time saat colok/cabut charger, baterai rendah, Wi-Fi berubah, TWS Bluetooth, atau volume keyboard ditekan.',
   },
   peek: {
     label: 'Peek Guard',
@@ -57,36 +72,10 @@ const PREVIEW_SCENES: Record<
     text: 'text-[#FF4D2E]',
     eyeColor: '#FFB800',
     eyeShape: 'angry',
-    caption: 'Melindungi layar dengan tirai pengaman saat terdeteksi wajah kedua di belakangmu.',
+    caption:
+      'Melindungi layar dengan tirai pengaman otomatis saat kamera mendeteksi wajah kedua di belakangmu.',
   },
 };
-
-const DEMO_CHAPTERS = [
-  {
-    time: '00:04',
-    title: 'Dynamic Island Adaptif & Windows SMTC',
-    detail: 'Mendeteksi Spotify, Chrome, YouTube, Netflix, hingga VLC otomatis dan membuka Compact Tabbed Notch tanpa scrollbar.',
-    tag: 'NOTCH OS',
-  },
-  {
-    time: '00:10',
-    title: 'Volume Jepit Halus & Gestur 1-4 Jari',
-    detail: 'Atur speaker Windows secara presisi lewat jepitan jempol-telunjuk serta aksi kustom 1 hingga 4 jari dari webcam lokal.',
-    tag: 'AIR GESTURE',
-  },
-  {
-    time: '00:16',
-    title: 'Timer Fokus Kustom & Drop Shelf File/Foto',
-    detail: 'Hitung mundur timer kustom langsung di notch serta simpan foto, file, atau link cukup dengan tarik ke atas kapsul.',
-    tag: 'TIMER + SHELF',
-  },
-  {
-    time: '00:21',
-    title: 'Peek Guard Anti-Intip & Mode Aktivitas Multi-App',
-    detail: 'Tirai pengaman otomatis saat terdeteksi wajah kedua, peluncuran paket aplikasi kerja 1 klik (WhatsApp, Antigravity, Chrome), serta notifikasi TWS & Wi-Fi Windows.',
-    tag: 'PRIVACY + MODE',
-  },
-];
 
 function PreviewNotchEyes({
   color,
@@ -133,10 +122,8 @@ function PreviewNotchEyes({
 
 export default function App() {
   const [scene, setScene] = useState<PreviewScene>('media');
-  const [chapterIdx, setChapterIdx] = useState(0);
 
   const activeScene = PREVIEW_SCENES[scene];
-  const activeChapter = DEMO_CHAPTERS[chapterIdx];
 
   return (
     <div className="min-h-screen bg-[#0B0B0A] text-[#F5F2EB] flex flex-col">
@@ -199,7 +186,7 @@ export default function App() {
               </h1>
 
               <p className="text-sm sm:text-base text-[#B5B0A4] leading-relaxed max-w-xl">
-                Gestry adalah aplikasi desktop ringan berdesain Dark Neo-Brutalism yang memasang Dynamic Island interaktif di tepi atas layar laptopmu. Pantau media yang sedang diputar, atur volume dengan jepitan jari, jalankan timer fokus, dan lindungi layar dengan deteksi kamera 100% offline.
+                Gestry adalah aplikasi desktop ringan berdesain Dark Neo-Brutalism yang menghadirkan Dynamic Island 5-tab di layar Windows. Pantau Album Art &amp; media aktif saat hover, atur volume lewat jepitan jari, jalankan Mode Aktivitas &amp; Tools Harian, ngobrol dengan Asisten AI, dan lindungi layar lewat kamera 100% offline.
               </p>
 
               <div className="flex flex-wrap items-center gap-3">
@@ -245,6 +232,12 @@ export default function App() {
                     className={`w-[min(92%,320px)] rounded-t-none rounded-b-[14px] border-2 border-t-0 ${activeScene.border} bg-[#111110] px-3.5 py-2.5 shadow-[5px_5px_0px_#000000] transition-colors`}
                   >
                     <div className="flex items-center justify-between gap-2.5">
+                      {activeScene.albumArt && (
+                        <span
+                          aria-hidden="true"
+                          className="w-5 h-5 rounded-[4px] border border-[#39FF88]/60 bg-gradient-to-br from-[#39FF88]/40 to-[#D4FF00]/30 shrink-0"
+                        />
+                      )}
                       <PreviewNotchEyes color={activeScene.eyeColor} shape={activeScene.eyeShape} />
                       <p className={`truncate font-mono-num text-[11px] font-bold flex-1 ${activeScene.text}`}>
                         {activeScene.pillText}
@@ -297,88 +290,28 @@ export default function App() {
 
         {/* Concise Video Demo Showcase (#demo) */}
         <section id="demo" className="border-t border-[#272723] bg-[#0E0E0D] py-16">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-8">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div>
-                <p className="font-mono-num text-xs font-bold text-[#D4FF00]">VIDEO DEMO RINGKAS</p>
-                <h2 className="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight">
-                  LIHAT CARA KERJA GESTRY DI DESKTOP
-                </h2>
-              </div>
-              <p className="text-xs sm:text-sm text-[#B5B0A4] max-w-md">
-                Ringkasan alur pemakaian aplikasi desktop Gestry dalam kondisi nyata saat memutar film, Spotify, timer fokus, hingga kontrol gestur tangan.
-              </p>
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 space-y-8">
+            <div className="text-center max-w-2xl mx-auto">
+              <p className="font-mono-num text-xs font-bold text-[#D4FF00]">VIDEO DEMO RINGKAS</p>
+              <h2 className="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight">
+                LIHAT CARA KERJA GESTRY DI DESKTOP
+              </h2>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              <div className="lg:col-span-7 brutal-box bg-[#0B0B0A] overflow-hidden">
-                {RELEASE_CONFIG.demoVideoUrl ? (
-                  <video
-                    controls
-                    playsInline
-                    preload="metadata"
-                    className="w-full aspect-video bg-[#0B0B0A]"
-                    src={RELEASE_CONFIG.demoVideoUrl}
-                  />
-                ) : (
-                  <div className="aspect-video p-6 sm:p-8 flex flex-col justify-between bg-[linear-gradient(135deg,#121210_0%,#0B0B0A_100%)]">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="font-mono-num text-[11px] font-bold px-2.5 py-1 rounded-[4px] border border-[#D4FF00] bg-[#141412] text-[#D4FF00]">
-                        ADEGAN {chapterIdx + 1} / {DEMO_CHAPTERS.length} · {activeChapter.time}
-                      </span>
-                      <span className="font-mono-num text-[11px] font-bold text-[#B5B0A4]">
-                        {activeChapter.tag}
-                      </span>
-                    </div>
-
-                    <div className="my-auto py-4 space-y-3">
-                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[10px] border-2 border-[#D4FF00] bg-[#111110]">
-                        <PreviewNotchEyes color="#D4FF00" shape="block" />
-                        <span className="font-mono-num text-xs font-bold text-[#D4FF00]">
-                          {activeChapter.tag}
-                        </span>
-                      </div>
-                      <h3 className="text-xl sm:text-2xl font-extrabold tracking-tight">
-                        {activeChapter.title}
-                      </h3>
-                      <p className="text-xs sm:text-sm text-[#B5B0A4] leading-relaxed max-w-lg">
-                        {activeChapter.detail}
-                      </p>
-                    </div>
-
-                    <div className="pt-3 border-t border-[#272723] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#B5B0A4]">
-                      <span>Slot pemutar video MP4/Remotion siap dipasang di `website/public/demo.mp4`</span>
-                      <span className="font-mono-num text-[#39FF88]">16:9 1080P READY</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="lg:col-span-5 space-y-2.5">
-                {DEMO_CHAPTERS.map((chap, idx) => {
-                  const active = idx === chapterIdx;
-                  return (
-                    <button
-                      key={chap.time}
-                      type="button"
-                      onClick={() => setChapterIdx(idx)}
-                      className={`w-full text-left p-4 rounded-[6px] border transition-colors cursor-pointer ${
-                        active
-                          ? 'border-[#D4FF00] bg-[#181814]'
-                          : 'border-[#2C2C27] bg-[#141412] hover:border-[#5A5851]'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono-num text-xs font-bold text-[#D4FF00]">
-                          {chap.time} · {chap.tag}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-sm font-extrabold">{chap.title}</p>
-                      <p className="mt-1 text-xs text-[#B5B0A4] leading-relaxed">{chap.detail}</p>
-                    </button>
-                  );
-                })}
-              </div>
+            <div className="max-w-4xl mx-auto brutal-box bg-[#0B0B0A] overflow-hidden">
+              {RELEASE_CONFIG.demoVideoUrl ? (
+                <video
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="w-full aspect-video bg-[#0B0B0A]"
+                  src={RELEASE_CONFIG.demoVideoUrl}
+                />
+              ) : (
+                <div className="aspect-video flex items-center justify-center p-8 text-xs text-[#B5B0A4]">
+                  Video demo belum tersedia.
+                </div>
+              )}
             </div>
           </div>
         </section>
@@ -388,7 +321,7 @@ export default function App() {
           <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div>
-                <p className="font-mono-num text-xs font-bold text-[#D4FF00]">KEMAMPUAN INTI</p>
+                <p className="font-mono-num text-xs font-bold text-[#D4FF00]">KEMAMPUAN INTI v{RELEASE_CONFIG.version}</p>
                 <h2 className="mt-1 text-2xl sm:text-3xl font-extrabold tracking-tight">
                   SATU NOTCH UNTUK SEMUA KONTROL HARIAN
                 </h2>
@@ -403,13 +336,13 @@ export default function App() {
               <div className="lg:col-span-7 brutal-box bg-[#10100E] p-6 flex flex-col justify-between gap-6">
                 <div className="space-y-2">
                   <span className="font-mono-num text-[11px] font-bold text-[#D4FF00]">
-                    01 / DYNAMIC ISLAND ADAPTIF
+                    01 / DYNAMIC ISLAND 2.0
                   </span>
                   <h3 className="text-xl font-extrabold tracking-tight">
-                    Menyesuaikan aktivitasmu di tepi atas layar
+                    Hover Album Art, 5 Tab &amp; Ekspresi Mata OS
                   </h3>
                   <p className="text-xs sm:text-sm text-[#B5B0A4] leading-relaxed max-w-xl">
-                    Otomatis berganti menampilkan film/lagu, hitung mundur timer, atau status gestur tangan. Mendukung Auto-Peek Slim mode, 3 posisi layar, serta shortcut global Alt + G agar tidak menutupi tab browser.
+                    Hover untuk mengintip Album Art, judul lagu lengkap, dan kontrol media cepat. Lengkap dengan 8 ekspresi mata saat charger, baterai, Wi-Fi, TWS, atau volume keyboard berubah, Auto-Peek Slim mode, 3 posisi layar, dan Alt + G.
                   </p>
                 </div>
 
@@ -417,7 +350,7 @@ export default function App() {
                 <div className="rounded-[6px] border border-[#2C2C27] bg-[#0B0B0A] p-4 space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-b-[10px] border border-t-0 border-[#39FF88] bg-[#111110] font-mono-num text-[11px] font-bold text-[#39FF88]">
-                      CHROME · Nonton Film
+                      SPOTIFY · Album Art
                     </span>
                     <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-b-[10px] border border-t-0 border-[#D4FF00] bg-[#111110] font-mono-num text-[11px] font-bold text-[#D4FF00]">
                       TIMER 14:52
@@ -426,11 +359,12 @@ export default function App() {
                       PEEK ALERT
                     </span>
                   </div>
-                  <div className="grid grid-cols-4 gap-1 p-1 rounded-[4px] bg-[#141412] border border-[#272723] text-center font-mono-num text-[11px] font-bold">
+                  <div className="grid grid-cols-5 gap-1 p-1 rounded-[4px] bg-[#141412] border border-[#272723] text-center font-mono-num text-[11px] font-bold">
                     <span className="py-1 rounded-[2px] bg-[#D4FF00] text-[#0B0B0A]">Utama</span>
                     <span className="py-1 text-[#B5B0A4]">Timer</span>
                     <span className="py-1 text-[#B5B0A4]">AI</span>
                     <span className="py-1 text-[#B5B0A4]">Shelf</span>
+                    <span className="py-1 text-[#B5B0A4]">Tools</span>
                   </div>
                 </div>
               </div>
@@ -441,10 +375,10 @@ export default function App() {
                     02 / VOLUME JEPIT &amp; GESTUR 1-4 JARI
                   </span>
                   <h3 className="text-xl font-extrabold tracking-tight">
-                    Atur suara dan media dari udara
+                    Atur suara, media &amp; Mode Aktivitas dari udara
                   </h3>
                   <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                    Jepit ibu jari dan telunjuk lalu naik-turunkan tangan untuk mengatur volume speaker Windows secara halus tanpa loncatan.
+                    Pasang gestur 1–4 jari ke media atau ke Mode Aktivitas buatanmu sendiri. Saat Kontrol Gestur dimatikan, volume jepit ikut terkunci — hanya gestur pembangun yang tetap aktif.
                   </p>
                 </div>
 
@@ -460,12 +394,12 @@ export default function App() {
                     </div>
                   </div>
                   <div className="py-2.5 flex items-center justify-between">
-                    <span className="text-[#B5B0A4]">Telapak Terbuka</span>
-                    <span className="font-mono-num font-bold text-[#F5F2EB]">Play / Pause Media</span>
+                    <span className="text-[#B5B0A4]">1–4 Jari</span>
+                    <span className="font-mono-num font-bold text-[#F5F2EB]">Jalankan Mode Aktivitas</span>
                   </div>
                   <div className="py-2.5 flex items-center justify-between">
-                    <span className="text-[#B5B0A4]">Gestur 1-4 Jari</span>
-                    <span className="font-mono-num font-bold text-[#39FF88]">Kustom / Toggle Gestur</span>
+                    <span className="text-[#B5B0A4]">Master Switch Mati</span>
+                    <span className="font-mono-num font-bold text-[#39FF88]">Hanya Toggle Gestur</span>
                   </div>
                 </div>
               </div>
@@ -475,71 +409,71 @@ export default function App() {
             <div className="border border-[#272723] rounded-[6px] bg-[#10100E] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[#272723]">
               <div className="p-5 space-y-3">
                 <span className="font-mono-num text-[11px] font-bold text-[#39FF88]">
-                  03 / MEDIA SMTC &amp; STATUS WINDOWS
+                  03 / MEDIA SMTC, DAYA &amp; AUTO-START
                 </span>
                 <div className="flex flex-wrap gap-1.5 font-mono-num text-[10px] font-bold">
                   <span className="px-2 py-0.5 rounded-[2px] bg-[#10291B] text-[#39FF88] border border-[#39FF88]/40">
-                    SPOTIFY
+                    ALBUM ART
                   </span>
                   <span className="px-2 py-0.5 rounded-[2px] bg-[#181815] text-[#F5F2EB] border border-[#2C2C27]">
-                    CHROME
+                    BATERAI
                   </span>
                   <span className="px-2 py-0.5 rounded-[2px] bg-[#181815] text-[#F5F2EB] border border-[#2C2C27]">
                     TWS · WI-FI
                   </span>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Deteksi otomatis media aktif Windows SMTC (Spotify, Chrome, VLC) tanpa login, plus notifikasi real-time saat TWS Bluetooth tersambung atau Wi-Fi berubah.
+                  Sinkron Album Art Spotify, Chrome, YouTube, Netflix, atau VLC tanpa login, bar volume OS inline, status charger &amp; TWS, serta Auto-Start Windows.
                 </p>
               </div>
 
               <div className="p-5 space-y-3">
                 <span className="font-mono-num text-[11px] font-bold text-[#D4FF00]">
-                  04 / TIMER, WATCHDOG &amp; SHELF
+                  04 / TIMER, PENGINGAT &amp; SHELF 2.0
                 </span>
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono-num text-xl font-extrabold text-[#D4FF00]">25:00</span>
                   <div className="flex gap-1 font-mono-num text-[10px] font-bold text-[#B5B0A4]">
-                    <span className="px-1.5 py-0.5 border border-[#2C2C27] bg-[#0B0B0A]">5m</span>
-                    <span className="px-1.5 py-0.5 border border-[#2C2C27] bg-[#0B0B0A]">15m</span>
-                    <span className="px-1.5 py-0.5 border border-[#D4FF00] text-[#D4FF00] bg-[#0B0B0A]">25m</span>
+                    <span className="px-1.5 py-0.5 border border-[#2C2C27] bg-[#0B0B0A]">+10m</span>
+                    <span className="px-1.5 py-0.5 border border-[#2C2C27] bg-[#0B0B0A]">+30m</span>
+                    <span className="px-1.5 py-0.5 border border-[#D4FF00] text-[#D4FF00] bg-[#0B0B0A]">COPY</span>
                   </div>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Timer Fokus kustom plus Focus Watchdog anti-distraksi dan Drop Shelf untuk drag-and-drop file serta foto langsung dari File Explorer.
+                  Timer Fokus plus Pengingat Jam harian, Focus Watchdog anti-distraksi, dan Drop Shelf 2.0 dengan tombol Copy 1 klik untuk langsung Ctrl+V ke WhatsApp atau Discord.
                 </p>
               </div>
 
               <div className="p-5 space-y-3">
                 <span className="font-mono-num text-[11px] font-bold text-[#FFB800]">
-                  05 / MODE AKTIVITAS &amp; PEEK GUARD
+                  05 / TOOLS HARIAN &amp; PEEK GUARD
                 </span>
-                <div className="flex items-center gap-1.5 font-mono-num text-[10px] font-bold">
+                <div className="flex flex-wrap items-center gap-1.5 font-mono-num text-[10px] font-bold">
                   <span className="px-2 py-0.5 rounded-[2px] border border-[#D4FF00] bg-[#1A1D0A] text-[#D4FF00]">
-                    MODE AKTIVITAS
+                    COLOR PICKER
                   </span>
                   <span className="px-2 py-0.5 rounded-[2px] border border-[#FF4D2E] bg-[#2E1510] text-[#FF4D2E]">
-                    PEEK GUARD
+                    KEEP AWAKE
                   </span>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Buka paket aplikasi kerja (WhatsApp, Antigravity, Chrome, Word) dalam 1 klik lewat Windows AppsFolder, opsional Timer &amp; tirai anti-intip otomatis.
+                  Mode Aktivitas multi-app + Peek Guard anti-intip, ditambah 4 Tools Harian: Catatan Kilat, Quick Snippets, Screen Color Picker native, dan Keep Awake.
                 </p>
               </div>
 
               <div className="p-5 space-y-3">
                 <span className="font-mono-num text-[11px] font-bold text-[#F5F2EB]">
-                  06 / ASISTEN AI LOKAL
+                  06 / ASISTEN AI INTERAKTIF
                 </span>
                 <div className="flex flex-wrap gap-1.5 font-mono-num text-[10px] font-bold text-[#B5B0A4]">
-                  <span className="px-2 py-0.5 rounded-[2px] border border-[#2C2C27] bg-[#0B0B0A]">GEMINI</span>
-                  <span className="px-2 py-0.5 rounded-[2px] border border-[#2C2C27] bg-[#0B0B0A]">GROQ</span>
+                  <span className="px-2 py-0.5 rounded-[2px] border border-[#2C2C27] bg-[#0B0B0A]">CHAT AI</span>
+                  <span className="px-2 py-0.5 rounded-[2px] border border-[#2C2C27] bg-[#0B0B0A]">CUACA</span>
                   <span className="px-2 py-0.5 rounded-[2px] border border-[#D4FF00]/50 text-[#D4FF00] bg-[#0B0B0A]">
-                    OFFLINE
+                    KALKULATOR
                   </span>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Jalankan perintah bahasa natural (Gemini deteksi model otomatis, Groq, atau parser offline) untuk membuka aplikasi, Mode Aktivitas, timer, dan kontrol media.
+                  Chat interaktif dua mode (Gemini, Groq, OpenAI, atau offline) dengan kalkulator diskon/unit presisi, cuaca real-time, pencarian Google, dan kontrol aplikasi Windows.
                 </p>
               </div>
             </div>
@@ -617,7 +551,7 @@ export default function App() {
                   <div className="rounded-[4px] border border-[#FFB800]/60 bg-[#2B2109]/50 p-3 text-xs text-[#F5F2EB] leading-relaxed">
                     <p className="font-bold text-[#FFB800]">Catatan Windows SmartScreen:</p>
                     <p className="mt-0.5 text-[#B5B0A4]">
-                      Karena rilis open-source v0.1.0 belum memakai sertifikat Code Signing berbayar, Windows dapat menampilkan peringatan awal. Klik <strong className="text-[#F5F2EB]">More info</strong> lalu pilih <strong className="text-[#F5F2EB]">Run anyway</strong> untuk melanjutkan instalasi.
+                      Karena rilis open-source v{RELEASE_CONFIG.version} belum memakai sertifikat Code Signing berbayar, Windows dapat menampilkan peringatan awal. Klik <strong className="text-[#F5F2EB]">More info</strong> lalu pilih <strong className="text-[#F5F2EB]">Run anyway</strong> untuk melanjutkan instalasi.
                     </p>
                   </div>
                 </div>

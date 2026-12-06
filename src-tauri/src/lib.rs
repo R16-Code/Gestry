@@ -844,6 +844,9 @@ fn toggle_island(app: AppHandle) -> Result<bool, String> {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            let _ = show_dashboard(app.clone());
+        }))
         .plugin(tauri_plugin_opener::init())
         .manage(IslandLayoutState(Mutex::new((
             "collapsed".to_string(),

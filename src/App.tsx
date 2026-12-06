@@ -9,16 +9,24 @@ import {
   GestryLogoMark,
   GridIcon,
   HandWaveIcon,
+  LayersIcon,
   SlidersIcon,
   SparkIcon,
   VolumeIcon,
   VolumeMuteIcon,
+  WrenchIcon,
 } from './components/Icons';
 import { PeekGuardCurtain } from './components/PeekGuardCurtain';
+import { OnboardingModal } from './components/OnboardingModal';
 import { RoutinesView } from './components/RoutinesView';
 import { SettingsView } from './components/SettingsView';
 import { ToolsView } from './components/ToolsView';
-import { DAILY_ACTIONS, DEFAULT_GESTURE_BINDINGS } from './core/actions';
+import {
+  DEFAULT_GESTURE_BINDINGS,
+  getRoutineIdFromAction,
+  isRoutineActionId,
+  resolveActionMeta,
+} from './core/actions';
 import { runAiCommand } from './core/aiAssistant';
 import { GESTURE_LABELS, GestureRecognizer } from './core/gestureRecognizer';
 import {
@@ -30,10 +38,12 @@ import {
   clearAllLogs,
   createEmptyDailyLog,
   getTodayKey,
+  hasCompletedOnboarding,
   loadSettings,
   loadShelf,
   loadTodayLog,
   loadToolsState,
+  markOnboardingCompleted,
   saveSettings,
   saveShelf,
   saveTodayLog,
@@ -132,6 +142,7 @@ export default function App() {
   const [keepAwakeEnabled, setKeepAwakeEnabled] = useState(false);
   const [livePickingColor, setLivePickingColor] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<AppView>('home');
+  const [showOnboarding, setShowOnboarding] = useState(() => !hasCompletedOnboarding());
 
   // Camera & vision state
   const [cameraStatus, setCameraStatus] = useState<CameraStatus>('off');
@@ -552,10 +563,15 @@ export default function App() {
   }, [inTauri, pushIslandEvent]);
 
   useEffect(() => {
-    if (cameraStatus === 'ready' && settings.airGestureEnabled && visionRef.current) {
+    const hasToggleBinding = Object.values(settings.gestureBindings).includes('toggle_air_gesture');
+    if (
+      cameraStatus === 'ready' &&
+      (settings.airGestureEnabled || hasToggleBinding) &&
+      visionRef.current
+    ) {
       visionRef.current.initHand().catch(() => {});
     }
-  }, [cameraStatus, settings.airGestureEnabled]);
+  }, [cameraStatus, settings.airGestureEnabled, settings.gestureBindings]);
 
   const updateSettings = useCallback(
     (patch: Partial<UserSettings>) => {
@@ -825,7 +841,7 @@ export default function App() {
       if (actionId === 'none') return;
       if (settingsRef.current.soundEnabled) playGestureChime();
 
-      const actionLabel = DAILY_ACTIONS[actionId].label;
+      const actionLabel = resolveActionMeta(actionId, settingsRef.current.routines).label;
       const evt: GestureEvent = {
         type,
         gestureLabel,
@@ -843,6 +859,12 @@ export default function App() {
 
       if (gestureBannerTimerRef.current) window.clearTimeout(gestureBannerTimerRef.current);
       gestureBannerTimerRef.current = window.setTimeout(() => setLastGesture(null), 2000);
+
+      if (isRoutineActionId(actionId)) {
+        const rid = getRoutineIdFromAction(actionId);
+        if (rid) handleRunRoutine(rid);
+        return;
+      }
 
       switch (actionId) {
         case 'toggle_media':
@@ -1169,7 +1191,10 @@ export default function App() {
       }
       await visionRef.current.initFace((msg) => setLoadingMessage(msg));
 
-      if (settingsRef.current.airGestureEnabled || settingsRef.current.pinchVolumeEnabled) {
+      const hasToggleGestureBinding = Object.values(settingsRef.current.gestureBindings).includes(
+        'toggle_air_gesture'
+      );
+      if (settingsRef.current.airGestureEnabled || hasToggleGestureBinding) {
         visionRef.current.initHand((msg) => setLoadingMessage(msg)).catch(() => {});
       }
 
@@ -1207,7 +1232,7 @@ export default function App() {
       if (stopped) return;
       const cur = settingsRef.current;
       const hasToggleGestureBinding = Object.values(cur.gestureBindings).includes('toggle_air_gesture');
-      const needHands = cur.airGestureEnabled || cur.pinchVolumeEnabled || hasToggleGestureBinding;
+      const needHands = cur.airGestureEnabled || hasToggleGestureBinding;
       const intervalMs = needHands ? 72 : 200;
 
       if (!isPausedRef.current && videoRef.current && visionRef.current) {
@@ -1287,12 +1312,14 @@ export default function App() {
               cur.gestureBindings,
               {
                 primaryFace,
-                pinchVolumeEnabled: cur.pinchVolumeEnabled,
+                airGestureEnabled: cur.airGestureEnabled,
+                pinchVolumeEnabled: cur.airGestureEnabled && cur.pinchVolumeEnabled,
+                routines: cur.routines,
               }
             );
             setHoldPreview(res.holdPreview);
 
-            if (res.pinchDragDeltaY !== null) {
+            if (cur.airGestureEnabled && cur.pinchVolumeEnabled && res.pinchDragDeltaY !== null) {
               applyVolume(volumePercentRef.current + res.pinchDragDeltaY * 145);
             }
 
@@ -1598,6 +1625,11 @@ export default function App() {
     };
   }, [inTauri]);
 
+  const handleDismissOnboarding = useCallback(() => {
+    markOnboardingCompleted();
+    setShowOnboarding(false);
+  }, []);
+
   return (
     <div
       className={`${
@@ -1610,6 +1642,22 @@ export default function App() {
         muted
         aria-hidden="true"
         className="fixed top-0 left-0 w-1 h-1 opacity-0 pointer-events-none -z-50"
+      />
+
+      <OnboardingModal
+        open={showOnboarding}
+        islandPosition={settings.islandPosition}
+        airGestureEnabled={settings.airGestureEnabled}
+        peekGuardEnabled={settings.peekGuardEnabled}
+        onChangeIslandPosition={(islandPosition) => updateSettings({ islandPosition })}
+        onToggleAirGesture={() =>
+          updateSettings({ airGestureEnabled: !settings.airGestureEnabled })
+        }
+        onTogglePeekGuard={() =>
+          updateSettings({ peekGuardEnabled: !settings.peekGuardEnabled })
+        }
+        onClose={handleDismissOnboarding}
+        onOpenRoutines={() => setActiveView('routines')}
       />
 
       <PeekGuardCurtain
@@ -1694,19 +1742,19 @@ export default function App() {
       <div className={`flex-1 min-h-0 flex flex-col md:flex-row ${inTauri ? '' : 'pt-14'}`}>
         {/* Left Navigation Sidebar */}
         <aside
-          className={`md:w-[218px] shrink-0 bg-[#10100E] border-b md:border-b-0 md:border-r border-[#272723] flex flex-col justify-between p-4 gap-4 ${
+          className={`md:w-[232px] shrink-0 bg-[#0E0E0C] border-b md:border-b-0 md:border-r border-[#22221E] flex flex-col justify-between p-4 gap-4 ${
             !inTauri ? 'md:sticky md:top-14 md:h-[calc(100vh-3.5rem)]' : ''
           }`}
         >
           <div className="space-y-5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 px-1">
               <div className="flex items-center gap-2.5 min-w-0">
                 <GestryLogoMark className="w-8 h-8 shrink-0" />
                 <div className="min-w-0">
-                  <span className="block text-base font-extrabold tracking-tight leading-none">
+                  <span className="block text-sm font-extrabold tracking-tight leading-none">
                     GESTRY
                   </span>
-                  <span className="font-mono-num text-[10px] text-[var(--ink-muted)]">
+                  <span className="mt-0.5 block font-mono-num text-[10px] text-[var(--ink-muted)]">
                     {cameraStatus === 'ready' ? 'Kamera aktif' : 'Kamera siaga'}
                   </span>
                 </div>
@@ -1714,55 +1762,71 @@ export default function App() {
 
               <span
                 aria-hidden="true"
-                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                  cameraStatus === 'ready' ? 'bg-[var(--good)]' : 'bg-[#5A5851]'
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  cameraStatus === 'ready' ? 'bg-[var(--good)]' : 'bg-[#4E4C45]'
                 }`}
               />
             </div>
 
-            <nav
-              aria-label="Navigasi utama"
-              className="grid grid-cols-2 sm:grid-cols-6 md:grid-cols-1 gap-1.5"
-            >
+            <nav aria-label="Navigasi utama" className="space-y-4">
               {(
                 [
-                  { id: 'home', label: 'Ringkasan', Icon: GridIcon },
-                  { id: 'routines', label: 'Mode Aktivitas', Icon: SparkIcon },
-                  { id: 'tools', label: 'Tools Harian', Icon: GridIcon },
-                  { id: 'gestures', label: 'Gestur', Icon: HandWaveIcon },
-                  { id: 'ai', label: 'Asisten AI', Icon: SparkIcon },
-                  { id: 'settings', label: 'Pengaturan', Icon: SlidersIcon },
+                  {
+                    group: 'UTAMA',
+                    items: [
+                      { id: 'home', label: 'Ringkasan', Icon: GridIcon },
+                      { id: 'routines', label: 'Mode Aktivitas', Icon: LayersIcon },
+                      { id: 'tools', label: 'Tools Harian', Icon: WrenchIcon },
+                    ],
+                  },
+                  {
+                    group: 'KONTROL',
+                    items: [
+                      { id: 'gestures', label: 'Gestur', Icon: HandWaveIcon },
+                      { id: 'ai', label: 'Asisten AI', Icon: SparkIcon },
+                      { id: 'settings', label: 'Pengaturan', Icon: SlidersIcon },
+                    ],
+                  },
                 ] as const
-              ).map(({ id, label, Icon }) => {
-                const active = activeView === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setActiveView(id)}
-                    aria-current={active ? 'page' : undefined}
-                    className={`flex items-center gap-2.5 min-h-[38px] px-3 py-2 rounded-[4px] text-xs font-bold cursor-pointer transition-colors border ${
-                      active
-                        ? 'bg-[#D4FF00] text-[#0B0B0A] border-[#F2EFE9]'
-                        : 'bg-transparent border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[#191916]'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{label}</span>
-                  </button>
-                );
-              })}
+              ).map(({ group, items }) => (
+                <div key={group} className="space-y-1">
+                  <p className="hidden md:block px-3 pb-0.5 font-mono-num text-[10px] font-bold tracking-wider text-[#6D695F]">
+                    {group}
+                  </p>
+                  <div className="grid grid-cols-3 md:grid-cols-1 gap-1">
+                    {items.map(({ id, label, Icon }) => {
+                      const active = activeView === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setActiveView(id)}
+                          aria-current={active ? 'page' : undefined}
+                          className={`flex items-center gap-2.5 min-h-[36px] px-3 py-2 rounded-[6px] text-xs font-semibold cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[#D4FF00] text-[#0B0B0A] font-bold'
+                              : 'bg-transparent text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[#181815]'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </nav>
           </div>
 
-          <div className="space-y-2 pt-3 border-t border-[#272723]">
+          <div className="space-y-2 pt-3 border-t border-[#22221E]">
             <button
               type="button"
               onClick={() => (cameraStatus === 'ready' ? stopCamera() : startCamera())}
-              className={`w-full inline-flex items-center justify-center gap-2 min-h-[38px] px-3 py-2 rounded-[4px] text-xs font-extrabold cursor-pointer ${
+              className={`w-full inline-flex items-center justify-center gap-2 min-h-[36px] px-3 py-2 rounded-[6px] text-xs font-bold cursor-pointer ${
                 cameraStatus === 'ready'
-                  ? 'brutal-btn bg-[var(--surface)] text-[var(--ink)]'
-                  : 'brutal-btn-accent'
+                  ? 'brutal-btn bg-[var(--surface-subtle)] text-[var(--ink)]'
+                  : 'brutal-btn-accent font-extrabold'
               }`}
             >
               {cameraStatus === 'ready' ? (
@@ -1784,7 +1848,7 @@ export default function App() {
                 onClick={() => updateSettings({ soundEnabled: !settings.soundEnabled })}
                 aria-label={settings.soundEnabled ? 'Matikan efek suara' : 'Nyalakan efek suara'}
                 title={settings.soundEnabled ? 'Suara Aktif' : 'Suara Mati'}
-                className="brutal-btn inline-flex items-center justify-center min-w-[36px] min-h-[34px] rounded-[4px] bg-[var(--surface)] cursor-pointer shrink-0"
+                className="brutal-btn inline-flex items-center justify-center min-w-[36px] min-h-[34px] rounded-[6px] cursor-pointer shrink-0"
               >
                 {settings.soundEnabled ? (
                   <VolumeIcon className="w-4 h-4" />
@@ -1798,7 +1862,7 @@ export default function App() {
                   type="button"
                   onClick={() => hideDashboardWindow()}
                   title="Sembunyikan dashboard ke System Tray (Dynamic Island tetap aktif)"
-                  className="brutal-btn flex-1 min-h-[34px] px-2.5 py-1 rounded-[4px] bg-[var(--surface)] hover:bg-[#FF4D2E] hover:text-[#0B0B0A] text-[11px] font-bold cursor-pointer truncate"
+                  className="brutal-btn flex-1 min-h-[34px] px-2.5 py-1 rounded-[6px] hover:border-[var(--danger)] hover:text-[var(--danger)] text-[11px] font-semibold cursor-pointer truncate"
                 >
                   Sembunyikan ke Tray
                 </button>
@@ -1814,9 +1878,9 @@ export default function App() {
         {/* Right Scrollable Content Pane */}
         <main
           ref={mainPaneRef}
-          className="flex-1 min-w-0 overflow-y-auto px-5 sm:px-7 py-6"
+          className="flex-1 min-w-0 overflow-y-auto px-6 sm:px-8 py-6"
         >
-          <div className="max-w-4xl mx-auto">
+          <div className="max-w-5xl mx-auto">
             {activeView === 'home' && (
               <DailyHome
                 cameraStatus={cameraStatus}
@@ -1876,7 +1940,18 @@ export default function App() {
               <RoutinesView
                 routines={settings.routines}
                 installedApps={installedApps}
-                onSaveRoutines={(routines) => updateSettings({ routines })}
+                onSaveRoutines={(routines) => {
+                  const validIds = new Set(routines.map((r) => r.id));
+                  const cleanedBindings = { ...settings.gestureBindings };
+                  for (const g of Object.keys(cleanedBindings) as GestureType[]) {
+                    const actionId = cleanedBindings[g];
+                    const rid = getRoutineIdFromAction(actionId);
+                    if (rid && !validIds.has(rid)) {
+                      cleanedBindings[g] = 'none';
+                    }
+                  }
+                  updateSettings({ routines, gestureBindings: cleanedBindings });
+                }}
                 onRunRoutine={handleRunRoutine}
               />
             )}
@@ -1896,6 +1971,7 @@ export default function App() {
             {activeView === 'gestures' && (
               <GesturesView
                 bindings={settings.gestureBindings}
+                routines={settings.routines}
                 airGestureEnabled={settings.airGestureEnabled}
                 pinchVolumeEnabled={settings.pinchVolumeEnabled}
                 cameraActive={cameraStatus === 'ready'}
@@ -1944,6 +2020,7 @@ export default function App() {
                 onSimulatePeek={handleSimulatePeek}
                 onPreviewMood={setPreviewMood}
                 onTriggerIslandEvent={pushIslandEvent}
+                onOpenOnboarding={() => setShowOnboarding(true)}
               />
             )}
           </div>

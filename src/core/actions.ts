@@ -1,4 +1,10 @@
-import type { DailyActionId, GestureType } from './types';
+import type {
+  BuiltinDailyActionId,
+  DailyActionId,
+  GestureType,
+  RoutineActionId,
+  WorkspaceRoutine,
+} from './types';
 
 export interface DailyActionMeta {
   id: DailyActionId;
@@ -6,7 +12,7 @@ export interface DailyActionMeta {
   desktopHint: string;
 }
 
-export const DAILY_ACTIONS: Record<DailyActionId, DailyActionMeta> = {
+export const DAILY_ACTIONS: Record<BuiltinDailyActionId, DailyActionMeta> = {
   none: {
     id: 'none',
     label: 'Tidak ada aksi',
@@ -54,8 +60,8 @@ export const DAILY_ACTIONS: Record<DailyActionId, DailyActionMeta> = {
   },
   run_primary_routine: {
     id: 'run_primary_routine',
-    label: 'Jalankan Mode Kerja',
-    desktopHint: 'Workspace Routine',
+    label: 'Jalankan Mode Utama',
+    desktopHint: 'Mode Aktivitas',
   },
   toggle_focus: {
     id: 'toggle_focus',
@@ -63,6 +69,57 @@ export const DAILY_ACTIONS: Record<DailyActionId, DailyActionMeta> = {
     desktopHint: 'Focus Timer',
   },
 };
+
+export const SYSTEM_ACTION_OPTIONS: DailyActionMeta[] = Object.values(DAILY_ACTIONS).filter(
+  (opt) => opt.id !== 'run_primary_routine'
+);
+
+export function isRoutineActionId(id: string): id is RoutineActionId {
+  return id.startsWith('routine:');
+}
+
+export function makeRoutineActionId(routineId: string): RoutineActionId {
+  return `routine:${routineId}`;
+}
+
+export function getRoutineIdFromAction(id: DailyActionId): string | null {
+  return isRoutineActionId(id) ? id.slice('routine:'.length) : null;
+}
+
+export function resolveActionMeta(
+  actionId: DailyActionId,
+  routines: WorkspaceRoutine[] = []
+): DailyActionMeta {
+  if (isRoutineActionId(actionId)) {
+    const routineId = actionId.slice('routine:'.length);
+    const matched = routines.find((r) => r.id === routineId);
+    if (matched) {
+      return {
+        id: actionId,
+        label: `Jalankan: ${matched.name.trim() || 'Mode Aktivitas'}`,
+        desktopHint: matched.apps.length > 0 ? `${matched.apps.length} app` : 'Mode Aktivitas',
+      };
+    }
+    return {
+      id: actionId,
+      label: 'Mode tidak ditemukan',
+      desktopHint: '-',
+    };
+  }
+
+  if (actionId === 'run_primary_routine') {
+    const first = routines[0];
+    if (first) {
+      return {
+        id: 'run_primary_routine',
+        label: `Jalankan: ${first.name.trim() || 'Mode Utama'}`,
+        desktopHint: 'Mode Utama',
+      };
+    }
+  }
+
+  return DAILY_ACTIONS[actionId as BuiltinDailyActionId] ?? DAILY_ACTIONS.none;
+}
 
 export const DAILY_GESTURES: {
   type: GestureType;

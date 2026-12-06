@@ -38,7 +38,7 @@ export type GestureType =
   | 'three_fingers'
   | 'four_fingers';
 
-export type DailyActionId =
+export type BuiltinDailyActionId =
   | 'none'
   | 'toggle_media'
   | 'next_track'
@@ -50,6 +50,10 @@ export type DailyActionId =
   | 'toggle_peek_guard'
   | 'run_primary_routine'
   | 'toggle_focus';
+
+export type RoutineActionId = `routine:${string}`;
+
+export type DailyActionId = BuiltinDailyActionId | RoutineActionId;
 
 export type AiProviderId = 'gemini' | 'groq' | 'openrouter' | 'openai';
 

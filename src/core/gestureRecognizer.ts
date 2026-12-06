@@ -1,4 +1,4 @@
-import { DAILY_ACTIONS } from './actions';
+import { resolveActionMeta } from './actions';
 import type {
   DailyActionId,
   FaceBox,
@@ -6,6 +6,7 @@ import type {
   GestureHoldPreview,
   GestureType,
   Point2D,
+  WorkspaceRoutine,
 } from './types';
 
 interface PalmTrackPoint {
@@ -196,7 +197,9 @@ export class GestureRecognizer {
     bindings: Record<GestureType, DailyActionId>,
     options: {
       primaryFace?: FaceBox | null;
+      airGestureEnabled: boolean;
       pinchVolumeEnabled: boolean;
+      routines?: WorkspaceRoutine[];
     }
   ): GestureResult {
     if (!handLandmarks || handLandmarks.length < 21) {
@@ -218,11 +221,12 @@ export class GestureRecognizer {
     const palm = middleMcp ?? wrist;
     const inCooldown = now - this.lastTriggeredAt < COOLDOWN_MS;
 
-    // 1. Pinch-and-Drag vertical slider for smooth volume control
+    // 1. Pinch-and-Drag vertical slider for smooth volume control (locked when Air Gesture is OFF)
     const thumbTip = handLandmarks[4];
     const indexTip = handLandmarks[8];
     const middleCurled = isFingerCurled(handLandmarks, 12, 10, 9);
     const isPinching =
+      options.airGestureEnabled &&
       options.pinchVolumeEnabled &&
       palmSize >= MIN_PALM_SCALE &&
       dist2D(thumbTip, indexTip) < palmSize * 0.42 &&
@@ -270,13 +274,17 @@ export class GestureRecognizer {
           this.activePose = null;
           this.poseAnchor = null;
 
-          if (actionId && actionId !== 'none') {
+          if (
+            actionId &&
+            actionId !== 'none' &&
+            (options.airGestureEnabled || actionId === 'toggle_air_gesture')
+          ) {
             return {
               triggered: {
                 type: swipeType,
                 gestureLabel: GESTURE_LABELS[swipeType],
                 actionId,
-                actionLabel: DAILY_ACTIONS[actionId].label,
+                actionLabel: resolveActionMeta(actionId, options.routines).label,
                 timestamp: now,
               },
               holdPreview: { type: null, progress: 0 },
@@ -299,11 +307,13 @@ export class GestureRecognizer {
       };
     }
 
-    // 4. Static poses (Open Palm + 1-4 Fingers) — ignore poses mapped to 'none'
+    // 4. Static poses (Open Palm + 1-4 Fingers) — ignore poses mapped to 'none',
+    // and when Air Gesture is OFF, ignore everything except toggle_air_gesture
     const pose = classifyStaticPose(handLandmarks);
     const mappedAction = pose ? bindings[pose] : 'none';
+    const allowedWhileOff = options.airGestureEnabled || mappedAction === 'toggle_air_gesture';
 
-    if (!pose || mappedAction === 'none' || inCooldown) {
+    if (!pose || mappedAction === 'none' || !allowedWhileOff || inCooldown) {
       this.activePose = null;
       this.poseStartedAt = 0;
       this.poseAnchor = null;
@@ -348,7 +358,7 @@ export class GestureRecognizer {
           type: pose,
           gestureLabel: GESTURE_LABELS[pose],
           actionId: mappedAction,
-          actionLabel: DAILY_ACTIONS[mappedAction].label,
+          actionLabel: resolveActionMeta(mappedAction, options.routines).label,
           timestamp: now,
         },
         holdPreview: { type: null, progress: 0 },

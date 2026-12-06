@@ -5,6 +5,7 @@ import {
   isTauriRuntime,
   setWindowsAutostart,
 } from '../platform/tauriBridge';
+import { ToggleSwitch } from './ToggleSwitch';
 
 interface SettingsViewProps {
   settings: UserSettings;
@@ -15,6 +16,7 @@ interface SettingsViewProps {
   onSimulatePeek: () => void;
   onPreviewMood: (mood: CompanionState | null) => void;
   onTriggerIslandEvent: (label: string, tone: IslandEvent['tone'], durationMs?: number) => void;
+  onOpenOnboarding?: () => void;
 }
 
 function formatDuration(totalSec: number): string {
@@ -34,6 +36,7 @@ export function SettingsView({
   onSimulatePeek,
   onPreviewMood,
   onTriggerIslandEvent,
+  onOpenOnboarding,
 }: SettingsViewProps) {
   const inTauri = isTauriRuntime();
   const [confirmReset, setConfirmReset] = useState(false);
@@ -58,205 +61,231 @@ export function SettingsView({
   };
 
   return (
-    <div className="space-y-5">
-      <div className="pb-4 border-b border-[#272723]">
-        <h1 className="text-xl font-extrabold tracking-tight">PENGATURAN</h1>
-        <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-          Atur perilaku Dynamic Island, privasi kamera lokal, dan data sesi harianmu.
-        </p>
-      </div>
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#22221E]">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight">Pengaturan</h1>
+          <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+            Atur perilaku Dynamic Island, privasi kamera lokal, dan ringkasan sesi harianmu.
+          </p>
+        </div>
+        {onOpenOnboarding && (
+          <button
+            type="button"
+            onClick={onOpenOnboarding}
+            className="brutal-btn min-h-[34px] px-3.5 py-1.5 rounded-[6px] text-xs font-semibold cursor-pointer shrink-0"
+          >
+            Buka Panduan Awal
+          </button>
+        )}
+      </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
-        {/* Section 1: Dynamic Island & Kenyamanan */}
-        <section className="brutal-panel p-5 space-y-4">
-          <h2 className="text-sm font-extrabold tracking-tight">DYNAMIC ISLAND &amp; KENYAMANAN</h2>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+        {/* Section 1: Dynamic Island & Umum */}
+        <section className="brutal-panel p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-4">
+            <h2 className="text-sm font-bold">Dynamic Island &amp; Umum</h2>
 
-          <label className="block text-xs">
-            <div className="flex justify-between mb-1.5">
-              <span className="font-semibold">Durasi default Timer Fokus</span>
-              <span className="font-mono-num font-bold text-[var(--accent)]">
-                {settings.focusMinutes} menit
-              </span>
-            </div>
-            <input
-              type="range"
-              min={5}
-              max={60}
-              step={5}
-              value={settings.focusMinutes}
-              onChange={(e) => onUpdateSettings({ focusMinutes: Number(e.target.value) })}
-              className="w-full accent-[#D4FF00] cursor-pointer"
-            />
-          </label>
-
-          <div className="space-y-3 pt-3 border-t border-[#272723] text-xs">
-            <label className="flex items-center justify-between gap-3 cursor-pointer">
-              <span>Efek suara lembut saat gestur/timer</span>
+            <label className="block text-xs">
+              <div className="flex justify-between mb-2">
+                <span className="font-semibold">Durasi default Timer Fokus</span>
+                <span className="font-mono-num font-bold text-[var(--accent)]">
+                  {settings.focusMinutes} menit
+                </span>
+              </div>
               <input
-                type="checkbox"
-                checked={settings.soundEnabled}
-                onChange={(e) => onUpdateSettings({ soundEnabled: e.target.checked })}
-                className="w-4 h-4 accent-[#D4FF00]"
+                type="range"
+                min={5}
+                max={60}
+                step={5}
+                value={settings.focusMinutes}
+                onChange={(e) => onUpdateSettings({ focusMinutes: Number(e.target.value) })}
+                className="w-full accent-[#D4FF00] cursor-pointer"
               />
             </label>
 
-            <label className="flex items-center justify-between gap-3 cursor-pointer">
-              <span>Mode mata kalem (kurangi lirikan spontan)</span>
-              <input
-                type="checkbox"
-                checked={settings.calmEyesMode}
-                onChange={(e) => onUpdateSettings({ calmEyesMode: e.target.checked })}
-                className="w-4 h-4 accent-[#D4FF00]"
-              />
-            </label>
-
-            <label className="flex items-center justify-between gap-3 cursor-pointer">
-              <span>Mode Auto-Peek (menyusut tipis saat diam agar tidak menutup tab)</span>
-              <input
-                type="checkbox"
-                checked={settings.autoHideIsland}
-                onChange={(e) => onUpdateSettings({ autoHideIsland: e.target.checked })}
-                className="w-4 h-4 accent-[#D4FF00]"
-              />
-            </label>
-
-            {inTauri && (
-              <label className="flex items-center justify-between gap-3 cursor-pointer">
-                <span>Jalankan otomatis saat Windows menyala</span>
-                <input
-                  type="checkbox"
-                  disabled={autoStartBusy}
-                  checked={autoStartEnabled}
-                  onChange={(e) => handleToggleAutoStart(e.target.checked)}
-                  className="w-4 h-4 accent-[#D4FF00] disabled:opacity-50"
+            <div className="divide-y divide-[#22221E] pt-1 border-t border-[#22221E] text-xs">
+              <div className="py-3 flex items-center justify-between gap-3">
+                <div>
+                  <p className="font-semibold">Efek suara lembut</p>
+                  <p className="text-[var(--ink-muted)] mt-0.5">Bunyi halus saat gestur atau timer selesai</p>
+                </div>
+                <ToggleSwitch
+                  checked={settings.soundEnabled}
+                  onChange={(checked) => onUpdateSettings({ soundEnabled: checked })}
+                  ariaLabel="Efek suara lembut saat gestur atau timer"
                 />
-              </label>
-            )}
+              </div>
 
-            <div className="pt-2 border-t border-[#272723] space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold">Posisi Dynamic Island</span>
-                <span className="font-mono-num text-[10px] text-[var(--ink-muted)]">Alt+G sembunyikan</span>
+              <div className="py-3 flex items-center justify-between gap-3">
+                <div>
+                  <p className="font-semibold">Mode mata kalem</p>
+                  <p className="text-[var(--ink-muted)] mt-0.5">Kurangi lirikan spontan di Dynamic Island</p>
+                </div>
+                <ToggleSwitch
+                  checked={settings.calmEyesMode}
+                  onChange={(checked) => onUpdateSettings({ calmEyesMode: checked })}
+                  ariaLabel="Mode mata kalem"
+                />
               </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(
-                  [
-                    { id: 'top_center', label: 'Tengah Atas' },
-                    { id: 'top_right', label: 'Kanan Atas' },
-                    { id: 'bottom_center', label: 'Bawah Layar' },
-                  ] as const
-                ).map((pos) => {
-                  const selected = settings.islandPosition === pos.id;
-                  return (
-                    <button
-                      key={pos.id}
-                      type="button"
-                      onClick={() => onUpdateSettings({ islandPosition: pos.id })}
-                      className={`min-h-[30px] px-2 py-1 rounded-[4px] border text-[11px] font-bold cursor-pointer ${
-                        selected
-                          ? 'bg-[var(--accent)] text-[#0B0B0A] border-[var(--border)]'
-                          : 'bg-[#0B0B0A] border-[#383732] hover:border-[var(--border)] text-[var(--ink)]'
-                      }`}
-                    >
-                      {pos.label}
-                    </button>
-                  );
-                })}
+
+              <div className="py-3 flex items-center justify-between gap-3">
+                <div>
+                  <p className="font-semibold">Mode Auto-Peek</p>
+                  <p className="text-[var(--ink-muted)] mt-0.5">Menyusut tipis saat diam agar tidak menutup tab</p>
+                </div>
+                <ToggleSwitch
+                  checked={settings.autoHideIsland}
+                  onChange={(checked) => onUpdateSettings({ autoHideIsland: checked })}
+                  ariaLabel="Mode Auto-Peek Dynamic Island"
+                />
               </div>
+
+              {inTauri && (
+                <div className="py-3 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="font-semibold">Jalankan saat Windows menyala</p>
+                    <p className="text-[var(--ink-muted)] mt-0.5">Buka Gestry otomatis di System Tray saat boot</p>
+                  </div>
+                  <ToggleSwitch
+                    checked={autoStartEnabled}
+                    disabled={autoStartBusy}
+                    onChange={handleToggleAutoStart}
+                    ariaLabel="Jalankan otomatis saat Windows menyala"
+                    tone="good"
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-[#22221E] space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold">Posisi Dynamic Island</span>
+              <span className="font-mono-num text-[10px] text-[var(--ink-muted)]">Alt+G sembunyikan</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: 'top_center', label: 'Tengah Atas' },
+                  { id: 'top_right', label: 'Kanan Atas' },
+                  { id: 'bottom_center', label: 'Bawah Layar' },
+                ] as const
+              ).map((pos) => {
+                const selected = settings.islandPosition === pos.id;
+                return (
+                  <button
+                    key={pos.id}
+                    type="button"
+                    onClick={() => onUpdateSettings({ islandPosition: pos.id })}
+                    className={`min-h-[32px] px-2 py-1 rounded-[6px] border text-[11px] font-bold cursor-pointer transition-colors ${
+                      selected
+                        ? 'bg-[var(--accent)] text-[#0B0B0A] border-[var(--accent)]'
+                        : 'bg-[#0B0B0A] border-[#2E2E29] hover:border-[#4A4940] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {pos.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </section>
 
         {/* Section 2: Privasi & Kamera */}
-        <section className="brutal-panel p-5 space-y-4">
-          <h2 className="text-sm font-extrabold tracking-tight">PRIVASI &amp; KAMERA</h2>
+        <section className="brutal-panel p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-4">
+            <h2 className="text-sm font-bold">Privasi &amp; Kamera</h2>
 
-          <div className="space-y-3 text-xs">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="font-semibold">Peek Guard Anti-Intip</p>
-                <p className="text-[var(--ink-muted)] mt-0.5">
-                  Tampilkan tirai pengaman saat terdeteksi 2+ wajah
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={onSimulatePeek}
-                  className="brutal-btn min-h-[30px] px-2.5 py-1 rounded-[4px] bg-[var(--surface-subtle)] text-[11px] font-bold cursor-pointer"
-                >
-                  Uji Tirai
-                </button>
-                <input
-                  type="checkbox"
-                  aria-label="Aktifkan Peek Guard Anti-Intip"
-                  checked={settings.peekGuardEnabled}
-                  onChange={(e) => onUpdateSettings({ peekGuardEnabled: e.target.checked })}
-                  className="w-4 h-4 accent-[#D4FF00]"
-                />
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-[#272723]">
-              <label className="flex items-center justify-between gap-3 cursor-pointer">
-                <span>Jeda media otomatis saat pergi dari meja</span>
-                <input
-                  type="checkbox"
-                  checked={settings.autoPauseOnAway}
-                  onChange={(e) => onUpdateSettings({ autoPauseOnAway: e.target.checked })}
-                  className="w-4 h-4 accent-[#D4FF00]"
-                />
-              </label>
-            </div>
-
-            <div className="pt-3 border-t border-[#272723] space-y-2.5">
-              <label className="flex items-center justify-between gap-3 cursor-pointer">
+            <div className="divide-y divide-[#22221E] text-xs">
+              <div className="pb-3 flex items-center justify-between gap-3">
                 <div>
-                  <p className="font-semibold">Smart Focus Watchdog</p>
+                  <p className="font-semibold">Peek Guard Anti-Intip</p>
                   <p className="text-[var(--ink-muted)] mt-0.5">
-                    Tegur di Dynamic Island saat buka hiburan selama Timer Fokus
+                    Tampilkan tirai pengaman saat terdeteksi 2+ wajah
                   </p>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={settings.focusWatchdogEnabled}
-                  onChange={(e) => onUpdateSettings({ focusWatchdogEnabled: e.target.checked })}
-                  className="w-4 h-4 accent-[#D4FF00]"
-                />
-              </label>
-
-              {settings.focusWatchdogEnabled && (
-                <label className="block">
-                  <span className="text-[11px] font-bold text-[var(--ink-muted)]">
-                    Kata kunci jendela/tab distraksi (pisahkan koma)
-                  </span>
-                  <input
-                    type="text"
-                    value={settings.distractionKeywords.join(', ')}
-                    onChange={(e) => {
-                      const list = e.target.value
-                        .split(',')
-                        .map((k) => k.trim().toLowerCase())
-                        .filter(Boolean);
-                      onUpdateSettings({ distractionKeywords: list });
-                    }}
-                    placeholder="youtube, tiktok, instagram, netflix"
-                    className="mt-1 w-full rounded-[4px] border border-[#383732] focus:border-[var(--accent)] bg-[#0B0B0A] px-2.5 py-1.5 font-mono-num text-[11px] text-[var(--ink)]"
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={onSimulatePeek}
+                    className="brutal-btn min-h-[28px] px-2.5 py-1 rounded-[6px] text-[11px] font-semibold cursor-pointer"
+                  >
+                    Uji Tirai
+                  </button>
+                  <ToggleSwitch
+                    checked={settings.peekGuardEnabled}
+                    onChange={(checked) => onUpdateSettings({ peekGuardEnabled: checked })}
+                    ariaLabel="Aktifkan Peek Guard Anti-Intip"
+                    tone="warn"
                   />
-                </label>
-              )}
-            </div>
+                </div>
+              </div>
 
-            <div className="pt-3 border-t border-[#272723]">
-              <label className="flex items-center justify-between gap-3 cursor-pointer">
-                <span>Tampilkan video kamera mentah di Radar</span>
-                <input
-                  type="checkbox"
-                  checked={settings.showRawCamera}
-                  onChange={(e) => onUpdateSettings({ showRawCamera: e.target.checked })}
-                  className="w-4 h-4 accent-[#D4FF00]"
+              <div className="py-3 flex items-center justify-between gap-3">
+                <div>
+                  <p className="font-semibold">Jeda media saat pergi</p>
+                  <p className="text-[var(--ink-muted)] mt-0.5">
+                    Jeda pemutar media otomatis saat meninggalkan meja
+                  </p>
+                </div>
+                <ToggleSwitch
+                  checked={settings.autoPauseOnAway}
+                  onChange={(checked) => onUpdateSettings({ autoPauseOnAway: checked })}
+                  ariaLabel="Jeda media otomatis saat pergi dari meja"
                 />
-              </label>
+              </div>
+
+              <div className="py-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="font-semibold">Smart Focus Watchdog</p>
+                    <p className="text-[var(--ink-muted)] mt-0.5">
+                      Tegur di Dynamic Island saat buka hiburan selama Timer Fokus
+                    </p>
+                  </div>
+                  <ToggleSwitch
+                    checked={settings.focusWatchdogEnabled}
+                    onChange={(checked) => onUpdateSettings({ focusWatchdogEnabled: checked })}
+                    ariaLabel="Smart Focus Watchdog"
+                  />
+                </div>
+
+                {settings.focusWatchdogEnabled && (
+                  <label className="block pt-1">
+                    <span className="text-[11px] font-semibold text-[var(--ink-muted)]">
+                      Kata kunci jendela/tab distraksi (pisahkan koma)
+                    </span>
+                    <input
+                      type="text"
+                      value={settings.distractionKeywords.join(', ')}
+                      onChange={(e) => {
+                        const list = e.target.value
+                          .split(',')
+                          .map((k) => k.trim().toLowerCase())
+                          .filter(Boolean);
+                        onUpdateSettings({ distractionKeywords: list });
+                      }}
+                      placeholder="youtube, tiktok, instagram, netflix"
+                      className="mt-1.5 w-full rounded-[6px] border border-[#32322C] focus:border-[var(--accent)] bg-[#0B0B0A] px-3 py-1.5 font-mono-num text-[11px] text-[var(--ink)]"
+                    />
+                  </label>
+                )}
+              </div>
+
+              <div className="pt-3 flex items-center justify-between gap-3">
+                <div>
+                  <p className="font-semibold">Tampilkan video di Radar</p>
+                  <p className="text-[var(--ink-muted)] mt-0.5">
+                    Perlihatkan preview kamera mentah di panel Ringkasan
+                  </p>
+                </div>
+                <ToggleSwitch
+                  checked={settings.showRawCamera}
+                  onChange={(checked) => onUpdateSettings({ showRawCamera: checked })}
+                  ariaLabel="Tampilkan video kamera mentah di Radar"
+                />
+              </div>
             </div>
           </div>
         </section>
@@ -265,14 +294,14 @@ export function SettingsView({
       {/* Section 3: Aktivitas Hari Ini & Diagnostik */}
       <section className="brutal-panel p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-extrabold tracking-tight">AKTIVITAS HARI INI</h2>
+          <h2 className="text-sm font-bold">Aktivitas Hari Ini</h2>
           {!confirmReset ? (
             <button
               type="button"
               onClick={() => setConfirmReset(true)}
-              className="text-xs font-bold text-[var(--ink-muted)] hover:text-[var(--danger)] cursor-pointer"
+              className="text-xs font-semibold text-[var(--ink-muted)] hover:text-[var(--danger)] cursor-pointer"
             >
-              Reset
+              Reset Log
             </button>
           ) : (
             <div className="flex items-center gap-2">
@@ -282,7 +311,7 @@ export function SettingsView({
                   onResetLogs();
                   setConfirmReset(false);
                 }}
-                className="text-xs font-extrabold text-[var(--danger)] cursor-pointer"
+                className="text-xs font-bold text-[var(--danger)] cursor-pointer"
               >
                 Ya, Hapus
               </button>
@@ -297,27 +326,27 @@ export function SettingsView({
           )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-          <div className="rounded-[4px] bg-[#0B0B0A] border border-[#2E2E29] p-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div className="rounded-[8px] bg-[#0B0B0A] border border-[#262622] p-3.5">
             <p className="text-[var(--ink-muted)]">Kamera aktif</p>
-            <p className="font-mono-num text-base font-bold mt-0.5">{formatDuration(todayLog.activeSeconds)}</p>
+            <p className="font-mono-num text-lg font-bold mt-1">{formatDuration(todayLog.activeSeconds)}</p>
           </div>
-          <div className="rounded-[4px] bg-[#0B0B0A] border border-[#2E2E29] p-3">
+          <div className="rounded-[8px] bg-[#0B0B0A] border border-[#262622] p-3.5">
             <p className="text-[var(--ink-muted)]">Gestur dijalankan</p>
-            <p className="font-mono-num text-base font-bold mt-0.5">{todayLog.gesturesTriggered} aksi</p>
+            <p className="font-mono-num text-lg font-bold mt-1">{todayLog.gesturesTriggered} aksi</p>
           </div>
-          <div className="rounded-[4px] bg-[#0B0B0A] border border-[#2E2E29] p-3">
+          <div className="rounded-[8px] bg-[#0B0B0A] border border-[#262622] p-3.5">
             <p className="text-[var(--ink-muted)]">Perintah AI</p>
-            <p className="font-mono-num text-base font-bold mt-0.5">{todayLog.aiCommandsRun} kali</p>
+            <p className="font-mono-num text-lg font-bold mt-1">{todayLog.aiCommandsRun} kali</p>
           </div>
-          <div className="rounded-[4px] bg-[#0B0B0A] border border-[#2E2E29] p-3">
+          <div className="rounded-[8px] bg-[#0B0B0A] border border-[#262622] p-3.5">
             <p className="text-[var(--ink-muted)]">Peek Guard</p>
-            <p className="font-mono-num text-base font-bold mt-0.5">{todayLog.peekAlertsTriggered} kali</p>
+            <p className="font-mono-num text-lg font-bold mt-1">{todayLog.peekAlertsTriggered} kali</p>
           </div>
         </div>
 
         {todayLog.recentActions.length > 0 && (
-          <ul className="divide-y divide-[#272723] max-h-36 overflow-y-auto pr-1">
+          <ul className="divide-y divide-[#22221E] max-h-36 overflow-y-auto pr-1">
             {todayLog.recentActions.slice(0, 5).map((entry) => (
               <li key={entry.id} className="py-2 flex items-center justify-between gap-2 text-xs">
                 <div className="min-w-0">
@@ -335,8 +364,8 @@ export function SettingsView({
           </ul>
         )}
 
-        <details className="pt-3 border-t border-[#272723] text-xs">
-          <summary className="cursor-pointer font-bold text-[var(--ink-muted)] hover:text-[var(--ink)] select-none">
+        <details className="pt-3 border-t border-[#22221E] text-xs">
+          <summary className="cursor-pointer font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)] select-none">
             Diagnostik: Uji Ekspresi &amp; Notifikasi Dynamic Island
           </summary>
 
@@ -358,10 +387,10 @@ export function SettingsView({
                     key={item.label}
                     type="button"
                     onClick={() => onPreviewMood(item.id)}
-                    className={`min-h-[30px] px-2.5 py-1 rounded-[4px] text-xs font-bold cursor-pointer border ${
+                    className={`min-h-[30px] px-2.5 py-1 rounded-[6px] text-xs font-bold cursor-pointer border transition-colors ${
                       selected
-                        ? 'bg-[var(--accent)] text-[#0B0B0A] border-[var(--border)]'
-                        : 'bg-[#0B0B0A] border-[#383732] hover:border-[var(--border)] text-[var(--ink)]'
+                        ? 'bg-[var(--accent)] text-[#0B0B0A] border-[var(--accent)]'
+                        : 'bg-[#0B0B0A] border-[#2E2E29] hover:border-[#4A4940] text-[var(--ink)]'
                     }`}
                   >
                     {item.label}
@@ -374,49 +403,49 @@ export function SettingsView({
               <button
                 type="button"
                 onClick={() => onTriggerIslandEvent('CHARGER TERSAMBUNG · 85%', 'good', 3200)}
-                className="min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[#383732] hover:border-[var(--accent)] bg-[#0B0B0A] text-[11px] font-bold text-[#D4FF00] cursor-pointer"
+                className="min-h-[30px] px-2.5 py-1 rounded-[6px] border border-[#2E2E29] hover:border-[var(--accent)] bg-[#0B0B0A] text-[11px] font-semibold text-[#D4FF00] cursor-pointer"
               >
                 Uji Charger
               </button>
               <button
                 type="button"
                 onClick={() => onTriggerIslandEvent('MODE BATERAI · 78%', 'warn', 3200)}
-                className="min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[#383732] hover:border-[#FFB800] bg-[#0B0B0A] text-[11px] font-bold text-[#FFB800] cursor-pointer"
+                className="min-h-[30px] px-2.5 py-1 rounded-[6px] border border-[#2E2E29] hover:border-[#FFB800] bg-[#0B0B0A] text-[11px] font-semibold text-[#FFB800] cursor-pointer"
               >
                 Uji Cabut Cas
               </button>
               <button
                 type="button"
                 onClick={() => onTriggerIslandEvent('BATERAI RENDAH · 15%', 'danger', 3400)}
-                className="min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[#383732] hover:border-[var(--danger)] bg-[#0B0B0A] text-[11px] font-bold text-[#FF4D2E] cursor-pointer"
+                className="min-h-[30px] px-2.5 py-1 rounded-[6px] border border-[#2E2E29] hover:border-[var(--danger)] bg-[#0B0B0A] text-[11px] font-semibold text-[#FF4D2E] cursor-pointer"
               >
                 Uji Baterai Rendah
               </button>
               <button
                 type="button"
                 onClick={() => onTriggerIslandEvent('WI-FI · WIFI-KANTOR', 'good', 3200)}
-                className="min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[#383732] hover:border-[var(--good)] bg-[#0B0B0A] text-[11px] font-bold text-[#39FF88] cursor-pointer"
+                className="min-h-[30px] px-2.5 py-1 rounded-[6px] border border-[#2E2E29] hover:border-[var(--good)] bg-[#0B0B0A] text-[11px] font-semibold text-[#39FF88] cursor-pointer"
               >
                 Uji Wi-Fi Konek
               </button>
               <button
                 type="button"
                 onClick={() => onTriggerIslandEvent('WI-FI TERPUTUS', 'danger', 3200)}
-                className="min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[#383732] hover:border-[var(--danger)] bg-[#0B0B0A] text-[11px] font-bold text-[#FF4D2E] cursor-pointer"
+                className="min-h-[30px] px-2.5 py-1 rounded-[6px] border border-[#2E2E29] hover:border-[var(--danger)] bg-[#0B0B0A] text-[11px] font-semibold text-[#FF4D2E] cursor-pointer"
               >
                 Uji Wi-Fi Putus
               </button>
               <button
                 type="button"
                 onClick={() => onTriggerIslandEvent('BLUETOOTH TERSAMBUNG · TWS', 'good', 3200)}
-                className="min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[#383732] hover:border-[var(--good)] bg-[#0B0B0A] text-[11px] font-bold text-[#39FF88] cursor-pointer"
+                className="min-h-[30px] px-2.5 py-1 rounded-[6px] border border-[#2E2E29] hover:border-[var(--good)] bg-[#0B0B0A] text-[11px] font-semibold text-[#39FF88] cursor-pointer"
               >
                 Uji Bluetooth
               </button>
               <button
                 type="button"
                 onClick={() => onTriggerIslandEvent('MENDETEKSI GESTUR...', 'volt', 2600)}
-                className="min-h-[30px] px-2.5 py-1 rounded-[4px] border border-[#383732] hover:border-[var(--accent)] bg-[#0B0B0A] text-[11px] font-bold text-[#D4FF00] cursor-pointer"
+                className="min-h-[30px] px-2.5 py-1 rounded-[6px] border border-[#2E2E29] hover:border-[var(--accent)] bg-[#0B0B0A] text-[11px] font-semibold text-[#D4FF00] cursor-pointer"
               >
                 Uji Deteksi Tangan
               </button>

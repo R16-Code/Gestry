@@ -2,15 +2,15 @@
 
 :root {
   --bg: #0b0b0a;
-  --surface: #141412;
-  --surface-subtle: #1e1e1b;
+  --surface: #131311;
+  --surface-subtle: #1b1b18;
   --border: #f2efe9;
-  --border-muted: #383732;
+  --border-muted: #2b2b26;
   --ink: #f5f2eb;
-  --ink-muted: #b5b0a4;
+  --ink-muted: #9e998e;
   --accent: #d4ff00;
   --accent-ink: #0b0b0a;
-  --accent-hover: #e3ff4d;
+  --accent-hover: #e2ff47;
   --danger: #ff4d2e;
   --danger-soft: #2e1510;
   --good: #39ff88;
@@ -45,7 +45,23 @@ body {
   outline-offset: 2px;
 }
 
-/* Dark Neo-Brutalism hard borders & mechanical shadows */
+/* Subtle dark scrollbar for Windows WebView2 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #2c2c27;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #43423b;
+}
+
+/* Dynamic Island & Curtain hard brutalist containers (kept crisp) */
 .brutal-box {
   background-color: var(--surface);
   border: 2px solid var(--border);
@@ -58,45 +74,53 @@ body {
   box-shadow: 4px 4px 0px #000000;
 }
 
+/* Studio Dashboard Surfaces & Controls */
 .brutal-panel {
   background-color: var(--surface);
-  border: 1.5px solid #2a2a26;
-  border-radius: 6px;
+  border: 1px solid #262622;
+  border-radius: 10px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
 }
 
 .brutal-btn {
-  border: 2px solid var(--border);
-  box-shadow: 3px 3px 0px #000000;
-  transition: transform 90ms ease, box-shadow 90ms ease, background-color 140ms ease;
+  border: 1px solid #32322c;
+  background-color: var(--surface-subtle);
+  color: var(--ink);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.4);
+  transition:
+    transform 90ms ease,
+    border-color 140ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
 }
 
 .brutal-btn:hover:not(:disabled) {
-  transform: translate(-1px, -1px);
-  box-shadow: 4px 4px 0px #000000;
+  border-color: #4c4b43;
+  background-color: #23231f;
 }
 
 .brutal-btn:active:not(:disabled) {
-  transform: translate(2px, 2px);
-  box-shadow: 1px 1px 0px #000000;
+  transform: translateY(1px);
 }
 
 .brutal-btn-accent {
   background-color: var(--accent);
   color: var(--accent-ink);
-  border: 2px solid var(--border);
-  box-shadow: 3px 3px 0px #000000;
-  transition: transform 90ms ease, box-shadow 90ms ease, background-color 140ms ease;
+  border: 1px solid var(--accent);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.45);
+  transition:
+    transform 90ms ease,
+    background-color 140ms ease,
+    border-color 140ms ease;
 }
 
 .brutal-btn-accent:hover:not(:disabled) {
   background-color: var(--accent-hover);
-  transform: translate(-1px, -1px);
-  box-shadow: 4px 4px 0px #000000;
+  border-color: var(--accent-hover);
 }
 
 .brutal-btn-accent:active:not(:disabled) {
-  transform: translate(2px, 2px);
-  box-shadow: 1px 1px 0px #000000;
+  transform: translateY(1px);
 }
 
 .island-shell {

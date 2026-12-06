@@ -1,4 +1,9 @@
-import { DAILY_ACTIONS, DEFAULT_GESTURE_BINDINGS } from './actions';
+import {
+  DAILY_ACTIONS,
+  DEFAULT_GESTURE_BINDINGS,
+  isRoutineActionId,
+  makeRoutineActionId,
+} from './actions';
 import type {
   ChecklistItem,
   ClockReminder,
@@ -18,7 +23,24 @@ const KEYS = {
   logs: 'gestry.logs.v4',
   shelf: 'gestry.shelf.v1',
   tools: 'gestry.tools.v1',
+  onboarding: 'gestry.onboarding.v1',
 } as const;
+
+export function hasCompletedOnboarding(): boolean {
+  try {
+    return localStorage.getItem(KEYS.onboarding) === '1';
+  } catch {
+    return true;
+  }
+}
+
+export function markOnboardingCompleted(): void {
+  try {
+    localStorage.setItem(KEYS.onboarding, '1');
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export const DEFAULT_ROUTINES: WorkspaceRoutine[] = [
   {
@@ -94,6 +116,14 @@ export function loadSettings(): UserSettings {
     const raw = localStorage.getItem(KEYS.settings);
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<UserSettings>;
+    const routines = Array.isArray(parsed.routines)
+      ? parsed.routines.map((r) => ({
+          ...r,
+          pinToQuickControls:
+            typeof r.pinToQuickControls === 'boolean' ? r.pinToQuickControls : true,
+        }))
+      : DEFAULT_ROUTINES.map((r) => ({ ...r, apps: r.apps.map((a) => ({ ...a })) }));
+
     const rawBindings = {
       ...DEFAULT_GESTURE_BINDINGS,
       ...(parsed.gestureBindings ?? {}),
@@ -106,6 +136,13 @@ export function loadSettings(): UserSettings {
         sanitizedBindings[gesture] = 'turn_off_camera';
       } else if (candidate === 'toggle_ringlight') {
         sanitizedBindings[gesture] = 'none';
+      } else if (candidate === 'run_primary_routine') {
+        sanitizedBindings[gesture] = routines[0] ? makeRoutineActionId(routines[0].id) : 'none';
+      } else if (candidate && isRoutineActionId(candidate)) {
+        const rid = candidate.slice('routine:'.length);
+        sanitizedBindings[gesture] = routines.some((r) => r.id === rid)
+          ? candidate
+          : 'none';
       } else if (candidate && candidate in DAILY_ACTIONS) {
         sanitizedBindings[gesture] = candidate as DailyActionId;
       } else {
@@ -132,13 +169,6 @@ export function loadSettings(): UserSettings {
       mergedAi.model = 'gemini-flash-latest';
     }
 
-    const routines = Array.isArray(parsed.routines)
-      ? parsed.routines.map((r) => ({
-          ...r,
-          pinToQuickControls:
-            typeof r.pinToQuickControls === 'boolean' ? r.pinToQuickControls : true,
-        }))
-      : DEFAULT_ROUTINES.map((r) => ({ ...r, apps: r.apps.map((a) => ({ ...a })) }));
     const distractionKeywords =
       Array.isArray(parsed.distractionKeywords) && parsed.distractionKeywords.length > 0
         ? parsed.distractionKeywords
