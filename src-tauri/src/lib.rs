@@ -1,0 +1,786 @@
+mod win_media;
+
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::Mutex;
+use tauri::{
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    AppHandle, LogicalSize, Manager, PhysicalPosition, Position, Size, WebviewWindow, WindowEvent,
+};
+use serde::{Deserialize, Serialize};
+use tauri_plugin_opener::OpenerExt;
+use win_media::{
+    control_media_sync, get_media_session_sync, get_system_pulse_sync, get_system_volume_sync,
+    scroll_os_sync, set_system_volume_sync, start_global_hotkey_listener, WindowsMediaInfo,
+    WindowsSystemPulse,
+};
+
+const DASHBOARD_DEFAULT_W: f64 = 960.0;
+const DASHBOARD_DEFAULT_H: f64 = 600.0;
+const ISLAND_SLIM_W: f64 = 160.0;
+const ISLAND_SLIM_H: f64 = 24.0;
+const ISLAND_COLLAPSED_W: f64 = 346.0;
+const ISLAND_COLLAPSED_H: f64 = 56.0;
+const ISLAND_EXPANDED_W: f64 = 440.0;
+const ISLAND_EXPANDED_H: f64 = 330.0;
+
+struct IslandLayoutState(Mutex<(String, String)>);
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InstalledApp {
+    name: String,
+    target: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DroppedFileInfo {
+    name: String,
+    path: String,
+    size_label: String,
+    is_image: bool,
+    is_dir: bool,
+    preview_data_url: Option<String>,
+}
+
+fn format_file_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        format!("{bytes} B")
+    } else if bytes < 1024 * 1024 {
+        format!("{} KB", (bytes / 1024).max(1))
+    } else if bytes < 1024 * 1024 * 1024 {
+        format!("{:.1} MB", (bytes as f64) / (1024.0 * 1024.0))
+    } else {
+        format!("{:.1} GB", (bytes as f64) / (1024.0 * 1024.0 * 1024.0))
+    }
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(((input.len() + 2) / 3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((n >> 6) & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(n & 63) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+fn position_dashboard_safely(window: &WebviewWindow) {
+    let monitor = window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.current_monitor().ok().flatten());
+
+    if let Some(m) = monitor {
+        let scale = window.scale_factor().unwrap_or(m.scale_factor());
+        let mon_pos = m.position();
+        let mon_size = m.size();
+        let mon_logical_w = (mon_size.width as f64) / scale;
+        let mon_logical_h = (mon_size.height as f64) / scale;
+
+        let target_w = DASHBOARD_DEFAULT_W.min(mon_logical_w * 0.90).max(680.0);
+        let target_h = DASHBOARD_DEFAULT_H.min(mon_logical_h * 0.80).max(460.0);
+        let _ = window.set_size(Size::Logical(LogicalSize::new(target_w, target_h)));
+
+        let phys_w = (target_w * scale).round() as i32;
+        let x = mon_pos.x + ((mon_size.width as i32 - phys_w) / 2);
+        let y = mon_pos.y + (58.0 * scale).round() as i32;
+        let _ = window.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+    }
+}
+
+fn island_dimensions(mode: &str) -> (f64, f64) {
+    match mode {
+        "slim" => (ISLAND_SLIM_W, ISLAND_SLIM_H),
+        "expanded" => (ISLAND_EXPANDED_W, ISLAND_EXPANDED_H),
+        _ => (ISLAND_COLLAPSED_W, ISLAND_COLLAPSED_H),
+    }
+}
+
+fn position_island(window: &WebviewWindow, mode: &str, position: &str) {
+    let (logical_w, logical_h) = island_dimensions(mode);
+    let _ = window.set_size(Size::Logical(LogicalSize::new(logical_w, logical_h)));
+
+    let monitor = window
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.current_monitor().ok().flatten());
+
+    if let Some(m) = monitor {
+        let scale = window.scale_factor().unwrap_or(m.scale_factor());
+        let phys_w = (logical_w * scale).round() as i32;
+        let phys_h = (logical_h * scale).round() as i32;
+        let mon_pos = m.position();
+        let mon_size = m.size();
+
+        let (x, y) = match position {
+            "top_right" => {
+                // Leave room on the right for browser minimize/maximize/close window controls
+                let right_margin = (155.0 * scale).round() as i32;
+                let max_x = mon_pos.x + mon_size.width as i32 - phys_w - right_margin;
+                (max_x.max(mon_pos.x + 8), mon_pos.y)
+            }
+            "bottom_center" => {
+                let cx = mon_pos.x + ((mon_size.width as i32 - phys_w) / 2);
+                let taskbar_offset = (52.0 * scale).round() as i32;
+                let by = mon_pos.y + mon_size.height as i32 - phys_h - taskbar_offset;
+                (cx, by.max(mon_pos.y))
+            }
+            _ => {
+                let cx = mon_pos.x + ((mon_size.width as i32 - phys_w) / 2);
+                (cx, mon_pos.y)
+            }
+        };
+        let _ = window.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+    }
+}
+
+#[tauri::command]
+async fn get_windows_media_session() -> WindowsMediaInfo {
+    tauri::async_runtime::spawn_blocking(get_media_session_sync)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn control_windows_media(action: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || control_media_sync(&action))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_windows_volume() -> Result<u8, String> {
+    tauri::async_runtime::spawn_blocking(get_system_volume_sync)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn set_windows_volume(percent: u8) -> Result<u8, String> {
+    tauri::async_runtime::spawn_blocking(move || set_system_volume_sync(percent))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn scroll_windows_os(delta: i32) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || scroll_os_sync(delta))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn open_external_target(app: AppHandle, url: String) -> Result<(), String> {
+    let lower = url.to_ascii_lowercase();
+    if !(lower.starts_with("https://")
+        || lower.starts_with("http://")
+        || lower.starts_with("spotify:"))
+    {
+        return Err("Skema URL tidak diizinkan".to_string());
+    }
+    app.opener()
+        .open_url(&url, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn inspect_dropped_file(path: String) -> Result<DroppedFileInfo, String> {
+    let target = std::path::Path::new(&path);
+    let meta = std::fs::metadata(target).map_err(|e| e.to_string())?;
+    let is_dir = meta.is_dir();
+    let name = target
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&path)
+        .to_string();
+
+    let ext = target
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let image_mime = match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        "bmp" => Some("image/bmp"),
+        _ => None,
+    };
+    let is_image = !is_dir && image_mime.is_some();
+
+    let preview_data_url = if is_image && meta.len() <= 8_000_000 {
+        image_mime.and_then(|mime| {
+            std::fs::read(target)
+                .ok()
+                .map(|bytes| format!("data:{mime};base64,{}", encode_base64(&bytes)))
+        })
+    } else {
+        None
+    };
+
+    Ok(DroppedFileInfo {
+        name,
+        path,
+        size_label: if is_dir {
+            "Folder".to_string()
+        } else {
+            format_file_size(meta.len())
+        },
+        is_image,
+        is_dir,
+        preview_data_url,
+    })
+}
+
+#[tauri::command]
+fn open_local_file(app: AppHandle, path: String) -> Result<(), String> {
+    if !std::path::Path::new(&path).exists() {
+        return Err("File atau folder tidak ditemukan".to_string());
+    }
+    app.opener()
+        .open_path(&path, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn reveal_local_file(app: AppHandle, path: String) -> Result<(), String> {
+    if !std::path::Path::new(&path).exists() {
+        return Err("File atau folder tidak ditemukan".to_string());
+    }
+    app.opener()
+        .reveal_item_in_dir(&path)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn configure_island_window(
+    app: AppHandle,
+    state: tauri::State<'_, IslandLayoutState>,
+    mode: String,
+    position: String,
+) -> Result<(), String> {
+    if let Ok(mut guard) = state.0.lock() {
+        *guard = (mode.clone(), position.clone());
+    }
+    if let Some(island) = app.get_webview_window("island") {
+        position_island(&island, &mode, &position);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn resize_island(
+    app: AppHandle,
+    state: tauri::State<'_, IslandLayoutState>,
+    expanded: bool,
+) -> Result<(), String> {
+    let mode = if expanded { "expanded" } else { "collapsed" };
+    let pos = state
+        .0
+        .lock()
+        .map(|g| g.1.clone())
+        .unwrap_or_else(|_| "top_center".to_string());
+    if let Ok(mut guard) = state.0.lock() {
+        guard.0 = mode.to_string();
+    }
+    if let Some(island) = app.get_webview_window("island") {
+        position_island(&island, mode, &pos);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn show_dashboard(app: AppHandle) -> Result<(), String> {
+    if let Some(main_win) = app.get_webview_window("main") {
+        position_dashboard_safely(&main_win);
+        let _ = main_win.unminimize();
+        let _ = main_win.show();
+        let _ = main_win.set_focus();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn hide_dashboard(app: AppHandle) -> Result<(), String> {
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.hide();
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct PsStartApp {
+    #[serde(rename = "Name")]
+    name: Option<String>,
+    #[serde(rename = "AppID")]
+    app_id: Option<String>,
+}
+
+fn should_skip_app_name(lower: &str) -> bool {
+    const SKIP: &[&str] = &[
+        "uninstall",
+        "readme",
+        "help",
+        "license",
+        "manual",
+        "website",
+        "documentation",
+    ];
+    SKIP.iter().any(|k| lower.contains(k))
+}
+
+fn scan_start_apps_powershell() -> Vec<InstalledApp> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let output = std::process::Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                "[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); @(Get-StartApps) | Select-Object Name,AppID | ConvertTo-Json -Compress",
+            ])
+            .creation_flags(0x08000000)
+            .output();
+
+        let Ok(out) = output else {
+            return Vec::new();
+        };
+        if !out.status.success() {
+            return Vec::new();
+        }
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let raw = stdout.trim_start_matches('\u{feff}').trim();
+        if raw.is_empty() {
+            return Vec::new();
+        }
+
+        let parsed = serde_json::from_str::<Vec<PsStartApp>>(raw)
+            .or_else(|_| serde_json::from_str::<PsStartApp>(raw).map(|one| vec![one]))
+            .unwrap_or_default();
+
+        return parsed
+            .into_iter()
+            .filter_map(|item| {
+                let name = item.name?.trim().to_string();
+                let app_id = item.app_id?.trim().to_string();
+                if name.is_empty() || app_id.is_empty() {
+                    return None;
+                }
+                let lower = name.to_ascii_lowercase();
+                if should_skip_app_name(&lower) {
+                    return None;
+                }
+                Some(InstalledApp {
+                    name,
+                    target: format!("appsfolder:{app_id}"),
+                })
+            })
+            .collect();
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
+fn collect_lnk_recursive(dir: &Path, depth: u8, out: &mut Vec<InstalledApp>, seen: &mut HashSet<String>) {
+    if depth > 3 {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_lnk_recursive(&path, depth + 1, out, seen);
+            continue;
+        }
+        let is_lnk = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("lnk"))
+            .unwrap_or(false);
+        if !is_lnk {
+            continue;
+        }
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let lower = stem.to_ascii_lowercase();
+        if should_skip_app_name(&lower) {
+            continue;
+        }
+        if seen.insert(lower) {
+            out.push(InstalledApp {
+                name: stem.trim().to_string(),
+                target: path.to_string_lossy().to_string(),
+            });
+        }
+    }
+}
+
+fn scan_start_menu_apps() -> Vec<InstalledApp> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+
+    for app_item in scan_start_apps_powershell() {
+        let lower = app_item.name.to_ascii_lowercase();
+        if seen.insert(lower) {
+            out.push(app_item);
+        }
+    }
+
+    if let Ok(program_data) = std::env::var("ProgramData") {
+        let p = Path::new(&program_data).join(r"Microsoft\Windows\Start Menu\Programs");
+        collect_lnk_recursive(&p, 0, &mut out, &mut seen);
+    } else {
+        collect_lnk_recursive(
+            Path::new(r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs"),
+            0,
+            &mut out,
+            &mut seen,
+        );
+    }
+
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        let p = Path::new(&appdata).join(r"Microsoft\Windows\Start Menu\Programs");
+        collect_lnk_recursive(&p, 0, &mut out, &mut seen);
+    }
+
+    out.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+    out.truncate(250);
+    out
+}
+
+fn spawn_detached_command(bin: &str) -> Result<(), String> {
+    let mut cmd = std::process::Command::new(bin);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    cmd.spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn open_appsfolder_id(app: &AppHandle, app_id: &str) -> Result<(), String> {
+    let clean_id = app_id.trim();
+    if clean_id.is_empty() {
+        return Err("AppID kosong".to_string());
+    }
+    if Path::new(clean_id).exists() {
+        if app.opener().open_path(clean_id, None::<&str>).is_ok() {
+            return Ok(());
+        }
+    }
+    let mut cmd = std::process::Command::new("explorer.exe");
+    cmd.arg(format!("shell:AppsFolder\\{clean_id}"));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    cmd.spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+fn resolve_and_open_target_with_catalog(
+    app: &AppHandle,
+    raw: &str,
+    catalog: Option<&[InstalledApp]>,
+) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Target aplikasi kosong".to_string());
+    }
+
+    let lower = trimmed.to_ascii_lowercase();
+    if let Some(app_id) = trimmed
+        .strip_prefix("appsfolder:")
+        .or_else(|| trimmed.strip_prefix("APPSFOLDER:"))
+    {
+        open_appsfolder_id(app, app_id)?;
+        return Ok(app_id.trim().to_string());
+    }
+
+    if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("spotify:") {
+        app.opener()
+            .open_url(trimmed, None::<&str>)
+            .map_err(|e| e.to_string())?;
+        return Ok(trimmed.to_string());
+    }
+
+    if Path::new(trimmed).exists() {
+        let label = Path::new(trimmed)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(trimmed)
+            .to_string();
+        app.opener()
+            .open_path(trimmed, None::<&str>)
+            .map_err(|e| e.to_string())?;
+        return Ok(label);
+    }
+
+    if lower == "spotify" {
+        if app.opener().open_url("spotify:", None::<&str>).is_ok() {
+            return Ok("Spotify".to_string());
+        }
+    }
+    if lower == "notepad" {
+        spawn_detached_command("notepad.exe")?;
+        return Ok("Notepad".to_string());
+    }
+    if lower == "kalkulator" || lower == "calculator" || lower == "calc" {
+        spawn_detached_command("calc.exe")?;
+        return Ok("Kalkulator".to_string());
+    }
+    if lower == "terminal" || lower == "windows terminal" || lower == "wt" {
+        if spawn_detached_command("wt.exe").is_ok() {
+            return Ok("Terminal".to_string());
+        }
+        spawn_detached_command("powershell.exe")?;
+        return Ok("PowerShell".to_string());
+    }
+    if lower == "explorer" || lower == "file explorer" {
+        spawn_detached_command("explorer.exe")?;
+        return Ok("File Explorer".to_string());
+    }
+
+    let query = match lower.as_str() {
+        "vs code" | "vscode" => "visual studio code",
+        "ms word" | "microsoft word" => "word",
+        "ms excel" | "microsoft excel" => "excel",
+        "chrome" => "google chrome",
+        "edge" => "microsoft edge",
+        "wa" => "whatsapp",
+        _ => lower.as_str(),
+    };
+
+    let owned_apps;
+    let apps: &[InstalledApp] = match catalog {
+        Some(c) => c,
+        None => {
+            owned_apps = scan_start_menu_apps();
+            &owned_apps
+        }
+    };
+
+    let found = apps
+        .iter()
+        .find(|a| a.name.to_ascii_lowercase() == query)
+        .or_else(|| apps.iter().find(|a| a.name.to_ascii_lowercase() == lower))
+        .or_else(|| apps.iter().find(|a| a.name.to_ascii_lowercase().starts_with(query)))
+        .or_else(|| apps.iter().find(|a| a.name.to_ascii_lowercase().contains(query)))
+        .or_else(|| {
+            apps.iter()
+                .find(|a| a.name.to_ascii_lowercase().contains(&lower))
+        });
+
+    if let Some(matched) = found {
+        if let Some(app_id) = matched.target.strip_prefix("appsfolder:") {
+            open_appsfolder_id(app, app_id)?;
+        } else {
+            app.opener()
+                .open_path(&matched.target, None::<&str>)
+                .map_err(|e| e.to_string())?;
+        }
+        return Ok(matched.name.clone());
+    }
+
+    Err(format!("Aplikasi \"{trimmed}\" tidak ditemukan di Windows"))
+}
+
+fn resolve_and_open_target(app: &AppHandle, raw: &str) -> Result<String, String> {
+    resolve_and_open_target_with_catalog(app, raw, None)
+}
+
+#[tauri::command]
+async fn get_windows_system_pulse() -> WindowsSystemPulse {
+    tauri::async_runtime::spawn_blocking(get_system_pulse_sync)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn list_installed_apps() -> Vec<InstalledApp> {
+    tauri::async_runtime::spawn_blocking(scan_start_menu_apps)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn launch_app_target(app: AppHandle, target: String) -> Result<String, String> {
+    resolve_and_open_target(&app, &target)
+}
+
+#[tauri::command]
+async fn launch_workspace_routine(
+    app: AppHandle,
+    targets: Vec<String>,
+) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let catalog = scan_start_menu_apps();
+        let mut launched = Vec::new();
+        for target in targets.into_iter().take(8) {
+            if let Ok(name) = resolve_and_open_target_with_catalog(&app, &target, Some(&catalog)) {
+                launched.push(name);
+                std::thread::sleep(std::time::Duration::from_millis(350));
+            }
+        }
+        launched
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn toggle_island(app: AppHandle) -> Result<bool, String> {
+    if let Some(island) = app.get_webview_window("island") {
+        let visible = island.is_visible().unwrap_or(true);
+        if visible {
+            let _ = island.hide();
+            return Ok(false);
+        }
+        let (mode, pos) = app
+            .try_state::<IslandLayoutState>()
+            .and_then(|s| s.0.lock().ok().map(|g| g.clone()))
+            .unwrap_or_else(|| ("collapsed".to_string(), "top_center".to_string()));
+        position_island(&island, &mode, &pos);
+        let _ = island.show();
+        let _ = island.set_always_on_top(true);
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .manage(IslandLayoutState(Mutex::new((
+            "collapsed".to_string(),
+            "top_center".to_string(),
+        ))))
+        .setup(|app| {
+            if let Some(island) = app.get_webview_window("island") {
+                position_island(&island, "collapsed", "top_center");
+                let _ = island.set_always_on_top(true);
+            }
+
+            let hotkey_app = app.handle().clone();
+            start_global_hotkey_listener(move || {
+                let _ = toggle_island(hotkey_app.clone());
+            });
+
+            let show_item =
+                MenuItem::with_id(app, "show_dashboard", "Buka Dashboard Gestry", true, None::<&str>)?;
+            let toggle_island_item = MenuItem::with_id(
+                app,
+                "toggle_island",
+                "Tampilkan / Sembunyikan Island (Alt+G)",
+                true,
+                None::<&str>,
+            )?;
+            let separator = PredefinedMenuItem::separator(app)?;
+            let quit_item = MenuItem::with_id(app, "quit_gestry", "Keluar Gestry", true, None::<&str>)?;
+
+            let tray_menu =
+                Menu::with_items(app, &[&show_item, &toggle_island_item, &separator, &quit_item])?;
+
+            let mut tray_builder = TrayIconBuilder::with_id("gestry-tray")
+                .menu(&tray_menu)
+                .tooltip("Gestry - Daily Companion")
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show_dashboard" => {
+                        let _ = show_dashboard(app.clone());
+                    }
+                    "toggle_island" => {
+                        let _ = toggle_island(app.clone());
+                    }
+                    "quit_gestry" => {
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        if let Some(main_win) = app.get_webview_window("main") {
+                            if main_win.is_visible().unwrap_or(false) {
+                                let _ = main_win.hide();
+                            } else {
+                                let _ = show_dashboard(app.clone());
+                            }
+                        }
+                    }
+                });
+
+            if let Some(icon) = app.default_window_icon() {
+                tray_builder = tray_builder.icon(icon.clone());
+            }
+
+            tray_builder.build(app)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_windows_media_session,
+            get_windows_system_pulse,
+            list_installed_apps,
+            launch_app_target,
+            launch_workspace_routine,
+            control_windows_media,
+            get_windows_volume,
+            set_windows_volume,
+            scroll_windows_os,
+            open_external_target,
+            inspect_dropped_file,
+            open_local_file,
+            reveal_local_file,
+            configure_island_window,
+            resize_island,
+            show_dashboard,
+            hide_dashboard,
+            toggle_island,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Gestry Tauri application");
+}

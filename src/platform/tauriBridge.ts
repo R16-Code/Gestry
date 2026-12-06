@@ -1,0 +1,349 @@
+import { invoke } from '@tauri-apps/api/core';
+import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
+import type {
+  AiProviderId,
+  CompanionState,
+  GestureEvent,
+  GestureHoldPreview,
+  IslandEvent,
+  IslandPosition,
+  IslandWindowMode,
+  ShelfItem,
+  SpotifyTrack,
+} from '../core/types';
+
+export interface WindowsMediaInfo {
+  active: boolean;
+  sourceApp: string;
+  title: string;
+  artist: string;
+  album: string;
+  isPlaying: boolean;
+  positionSec: number;
+  durationSec: number;
+}
+
+export interface WindowsSystemPulse {
+  activeWindowTitle: string;
+  audioDeviceName: string;
+  audioIsWireless: boolean;
+  wifiConnected: boolean;
+  wifiSsid: string;
+}
+
+export interface InstalledApp {
+  name: string;
+  target: string;
+}
+
+export interface IslandStatePayload {
+  companionState: CompanionState;
+  gazeX: number;
+  gazeY: number;
+  peekDirection: number;
+  calmMode: boolean;
+  autoHideIsland: boolean;
+  islandPosition: IslandPosition;
+  cameraActive: boolean;
+  isPaused: boolean;
+  handDetected: boolean;
+  islandEvent: IslandEvent | null;
+  airGestureEnabled: boolean;
+  peekGuardEnabled: boolean;
+  primaryRoutineName: string;
+  focusDistracted: boolean;
+  isAudioPlaying: boolean;
+  currentTrack: SpotifyTrack | null;
+  trackProgressSec: number;
+  focusActive: boolean;
+  focusSessionActive: boolean;
+  focusMinutes: number;
+  focusRemainingSec: number;
+  volumeOverlay: number | null;
+  lastGesture: GestureEvent | null;
+  holdPreview: GestureHoldPreview;
+  shelfItems: ShelfItem[];
+  aiProvider: AiProviderId;
+  hasAiKey: boolean;
+  aiBusy: boolean;
+}
+
+export interface DroppedFileInfo {
+  name: string;
+  path: string;
+  sizeLabel: string;
+  isImage: boolean;
+  isDir: boolean;
+  previewDataUrl: string | null;
+}
+
+export type IslandActionMessage =
+  | { type: 'toggle_camera' }
+  | { type: 'toggle_pause' }
+  | { type: 'toggle_air_gesture' }
+  | { type: 'toggle_peek_guard' }
+  | { type: 'run_primary_routine' }
+  | { type: 'toggle_audio' }
+  | { type: 'next_track' }
+  | { type: 'prev_track' }
+  | { type: 'toggle_focus' }
+  | { type: 'save_focus_minutes'; minutes: number }
+  | { type: 'reset_focus' }
+  | { type: 'end_focus' }
+  | { type: 'run_ai_prompt'; prompt: string }
+  | { type: 'open_ai_settings' }
+  | { type: 'open_routines_view' }
+  | {
+      type: 'drop_shelf';
+      title: string;
+      content: string;
+      kind: ShelfItem['kind'];
+      filePath?: string;
+      previewUrl?: string;
+      sizeLabel?: string;
+    }
+  | { type: 'remove_shelf'; id: string };
+
+const EVENT_ISLAND_STATE = 'gestry://island-state';
+const EVENT_ISLAND_ACTION = 'gestry://island-action';
+const EVENT_ISLAND_READY = 'gestry://island-ready';
+
+export function isTauriRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  return '__TAURI_INTERNALS__' in window;
+}
+
+export function isIslandWindow(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('window') === 'island';
+}
+
+export async function getWindowsMediaSession(): Promise<WindowsMediaInfo | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<WindowsMediaInfo>('get_windows_media_session');
+  } catch {
+    return null;
+  }
+}
+
+export async function controlWindowsMedia(
+  action: 'toggle' | 'play' | 'pause' | 'next' | 'prev'
+): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    return await invoke<boolean>('control_windows_media', { action });
+  } catch {
+    return false;
+  }
+}
+
+export async function getWindowsVolume(): Promise<number | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<number>('get_windows_volume');
+  } catch {
+    return null;
+  }
+}
+
+export async function setWindowsVolume(percent: number): Promise<number | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<number>('set_windows_volume', {
+      percent: Math.max(0, Math.min(100, Math.round(percent))),
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function scrollWindowsOS(delta: number): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    await invoke<void>('scroll_windows_os', { delta: Math.round(delta) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function openExternalTarget(url: string): Promise<boolean> {
+  if (isTauriRuntime()) {
+    try {
+      await invoke<void>('open_external_target', { url });
+      return true;
+    } catch {
+      if (!/^https?:\/\//i.test(url)) {
+        return false;
+      }
+    }
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+  return true;
+}
+
+export async function resizeIslandWindow(expanded: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    await invoke<void>('resize_island', { expanded });
+  } catch {
+    // Ignore resize error outside Tauri
+  }
+}
+
+export async function configureIslandWindow(
+  mode: IslandWindowMode,
+  position: IslandPosition
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    await invoke<void>('configure_island_window', { mode, position });
+  } catch {
+    // Ignore resize error outside Tauri
+  }
+}
+
+export async function showDashboardWindow(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    await invoke<void>('show_dashboard');
+  } catch {
+    // Ignore
+  }
+}
+
+export async function hideDashboardWindow(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    await invoke<void>('hide_dashboard');
+  } catch {
+    // Ignore
+  }
+}
+
+export async function emitIslandState(payload: IslandStatePayload): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    await emit(EVENT_ISLAND_STATE, payload);
+  } catch {
+    // Ignore
+  }
+}
+
+export async function listenIslandState(
+  handler: (payload: IslandStatePayload) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<IslandStatePayload>(EVENT_ISLAND_STATE, (evt) => handler(evt.payload));
+}
+
+export async function emitIslandAction(action: IslandActionMessage): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    await emit(EVENT_ISLAND_ACTION, action);
+  } catch {
+    // Ignore
+  }
+}
+
+export async function listenIslandAction(
+  handler: (action: IslandActionMessage) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<IslandActionMessage>(EVENT_ISLAND_ACTION, (evt) => handler(evt.payload));
+}
+
+export async function emitIslandReady(): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    await emit(EVENT_ISLAND_READY, true);
+  } catch {
+    // Ignore
+  }
+}
+
+export async function listenIslandReady(handler: () => void): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen(EVENT_ISLAND_READY, () => handler());
+}
+
+export async function getWindowsSystemPulse(): Promise<WindowsSystemPulse | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<WindowsSystemPulse>('get_windows_system_pulse');
+  } catch {
+    return null;
+  }
+}
+
+export async function listInstalledApps(): Promise<InstalledApp[]> {
+  if (!isTauriRuntime()) return [];
+  try {
+    return await invoke<InstalledApp[]>('list_installed_apps');
+  } catch {
+    return [];
+  }
+}
+
+export async function launchAppTarget(target: string): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    if (/^https?:\/\//i.test(target.trim())) {
+      window.open(target.trim(), '_blank', 'noopener,noreferrer');
+      return target.trim();
+    }
+    return null;
+  }
+  try {
+    return await invoke<string>('launch_app_target', { target });
+  } catch {
+    return null;
+  }
+}
+
+export async function launchWorkspaceRoutine(targets: string[]): Promise<string[]> {
+  if (!isTauriRuntime()) {
+    const opened: string[] = [];
+    for (const t of targets) {
+      if (/^https?:\/\//i.test(t.trim())) {
+        window.open(t.trim(), '_blank', 'noopener,noreferrer');
+        opened.push(t.trim());
+      }
+    }
+    return opened;
+  }
+  try {
+    return await invoke<string[]>('launch_workspace_routine', { targets });
+  } catch {
+    return [];
+  }
+}
+
+export async function inspectDroppedFile(path: string): Promise<DroppedFileInfo | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<DroppedFileInfo>('inspect_dropped_file', { path });
+  } catch {
+    return null;
+  }
+}
+
+export async function openLocalFile(path: string): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    await invoke<void>('open_local_file', { path });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function revealLocalFile(path: string): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    await invoke<void>('reveal_local_file', { path });
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -1,0 +1,1226 @@
+import { useEffect, useRef, useState } from 'react';
+import { AI_PROVIDERS } from '../core/aiAssistant';
+import { GESTURE_LABELS } from '../core/gestureRecognizer';
+import { fileToThumbnailDataUrl, formatBytes } from '../core/thumbnail';
+import type {
+  AiProviderId,
+  CompanionState,
+  GestureEvent,
+  GestureHoldPreview,
+  IslandEvent,
+  IslandPosition,
+  IslandSlide,
+  IslandWindowMode,
+  ShelfItem,
+  SpotifyTrack,
+} from '../core/types';
+import { GestryEyes } from './GestryEyes';
+import {
+  CameraIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  FolderIcon,
+  HandWaveIcon,
+  PauseIcon,
+  PlayIcon,
+  ShieldIcon,
+  SparkIcon,
+  TrashIcon,
+} from './Icons';
+
+const SLIDE_ORDER: IslandSlide[] = ['status', 'music', 'timer', 'shelf', 'ai'];
+
+const SLIDE_LABELS: Record<IslandSlide, string> = {
+  status: 'Status',
+  music: 'Media',
+  timer: 'Timer',
+  shelf: 'Shelf',
+  ai: 'Perintah AI',
+};
+
+type DrawerTab = 'main' | 'timer' | 'ai' | 'shelf';
+
+const DRAWER_TABS: { id: DrawerTab; label: string }[] = [
+  { id: 'main', label: 'Utama' },
+  { id: 'timer', label: 'Timer' },
+  { id: 'ai', label: 'AI' },
+  { id: 'shelf', label: 'Shelf' },
+];
+
+const TIMER_PRESETS = [5, 15, 25, 45];
+
+const QUICK_ISLAND_AI = [
+  { label: 'Mode Kerja', prompt: 'Jalankan Mode Kerja' },
+  { label: 'Buka Spotify', prompt: 'Buka Spotify' },
+  { label: 'Timer 20m', prompt: 'Timer 20 menit' },
+];
+
+interface DynamicIslandProps {
+  companionState: CompanionState;
+  gazeX: number;
+  gazeY: number;
+  peekDirection: number;
+  calmMode: boolean;
+  autoHideIsland?: boolean;
+  islandPosition?: IslandPosition;
+  inStandaloneWindow?: boolean;
+  cameraActive: boolean;
+  isPaused: boolean;
+  handDetected: boolean;
+  islandEvent: IslandEvent | null;
+  airGestureEnabled: boolean;
+  peekGuardEnabled: boolean;
+  primaryRoutineName?: string;
+  focusDistracted?: boolean;
+  isAudioPlaying: boolean;
+  currentTrack: SpotifyTrack | null;
+  trackProgressSec: number;
+  focusActive: boolean;
+  focusSessionActive: boolean;
+  focusMinutes: number;
+  focusRemainingSec: number;
+  volumeOverlay: number | null;
+  lastGesture: GestureEvent | null;
+  holdPreview: GestureHoldPreview;
+  shelfItems: ShelfItem[];
+  aiProvider: AiProviderId;
+  hasAiKey: boolean;
+  aiBusy: boolean;
+  externalDragHover?: boolean;
+  shelfDropPulse?: number;
+  onToggleCamera: () => void;
+  onTogglePause: () => void;
+  onToggleAirGesture: () => void;
+  onTogglePeekGuard: () => void;
+  onRunPrimaryRoutine: () => void;
+  onOpenRoutines?: () => void;
+  onToggleAudio: () => void;
+  onNextTrack: () => void;
+  onPrevTrack: () => void;
+  onToggleFocus: () => void;
+  onSaveFocusMinutes: (minutes: number) => void;
+  onResetFocus: () => void;
+  onEndFocus: () => void;
+  onRunAiPrompt: (prompt: string) => Promise<void>;
+  onOpenAiSettings: () => void;
+  onDropShelfData: (
+    title: string,
+    content: string,
+    kind: ShelfItem['kind'],
+    meta?: { filePath?: string; previewUrl?: string; sizeLabel?: string }
+  ) => void;
+  onOpenShelfFile?: (path: string) => void;
+  onRevealShelfFile?: (path: string) => void;
+  onRemoveShelfItem: (id: string) => void;
+  onExpandedChange?: (expanded: boolean) => void;
+  onWindowModeChange?: (mode: IslandWindowMode) => void;
+  onOpenDashboard?: () => void;
+}
+
+function formatClock(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+export function DynamicIsland({
+  companionState,
+  gazeX,
+  gazeY,
+  peekDirection,
+  calmMode,
+  autoHideIsland = false,
+  islandPosition = 'top_center',
+  inStandaloneWindow = false,
+  cameraActive,
+  isPaused,
+  handDetected,
+  islandEvent,
+  airGestureEnabled,
+  peekGuardEnabled,
+  primaryRoutineName = 'Mode Kerja',
+  focusDistracted = false,
+  isAudioPlaying,
+  currentTrack,
+  trackProgressSec,
+  focusActive,
+  focusSessionActive,
+  focusMinutes,
+  focusRemainingSec,
+  volumeOverlay,
+  lastGesture,
+  holdPreview,
+  shelfItems,
+  aiProvider,
+  hasAiKey,
+  aiBusy,
+  externalDragHover,
+  shelfDropPulse,
+  onToggleCamera,
+  onTogglePause,
+  onToggleAirGesture,
+  onTogglePeekGuard,
+  onRunPrimaryRoutine,
+  onOpenRoutines,
+  onToggleAudio,
+  onNextTrack,
+  onPrevTrack,
+  onToggleFocus,
+  onSaveFocusMinutes,
+  onResetFocus,
+  onEndFocus,
+  onRunAiPrompt,
+  onOpenAiSettings,
+  onDropShelfData,
+  onOpenShelfFile,
+  onRevealShelfFile,
+  onRemoveShelfItem,
+  onExpandedChange,
+  onWindowModeChange,
+  onOpenDashboard,
+}: DynamicIslandProps) {
+  const [expanded, setExpanded] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<DrawerTab>('main');
+  const [slide, setSlide] = useState<IslandSlide>('status');
+  const [manualOverrideActive, setManualOverrideActive] = useState(false);
+  const manualOverrideTimerRef = useRef<number | null>(null);
+  const [timerDraftMinutes, setTimerDraftMinutes] = useState(String(focusMinutes));
+  const [dragHover, setDragHover] = useState(false);
+  const [shelfDraft, setShelfDraft] = useState('');
+  const [aiInput, setAiInput] = useState('');
+  const [feedbackItemId, setFeedbackItemId] = useState<{ id: string; text: string } | null>(null);
+  const [islandHovered, setIslandHovered] = useState(false);
+  const [hoverGrace, setHoverGrace] = useState(false);
+  const hoverGraceTimerRef = useRef<number | null>(null);
+  const [islandPointerGaze, setIslandPointerGaze] = useState({ x: 0, y: 0 });
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setTimerDraftMinutes(String(focusMinutes));
+  }, [focusMinutes]);
+
+  useEffect(() => {
+    if ((shelfDropPulse ?? 0) > 0) {
+      setDrawerTab('shelf');
+      setExpanded(true);
+    }
+  }, [shelfDropPulse]);
+
+  useEffect(() => {
+    return () => {
+      if (manualOverrideTimerRef.current !== null) {
+        window.clearTimeout(manualOverrideTimerRef.current);
+      }
+      if (hoverGraceTimerRef.current !== null) {
+        window.clearTimeout(hoverGraceTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    onExpandedChange?.(expanded);
+  }, [expanded, onExpandedChange]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExpanded(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [expanded]);
+
+  const showGestureBanner = Boolean(lastGesture);
+  const showHoldProgress = Boolean(holdPreview.type && holdPreview.progress > 0);
+  const showVolume = volumeOverlay !== null;
+  const isHandSignaling =
+    (handDetected && airGestureEnabled) ||
+    islandEvent?.label === 'MENDETEKSI GESTUR...';
+
+  const contextSlide: IslandSlide = aiBusy
+    ? 'ai'
+    : focusActive
+      ? 'timer'
+      : isAudioPlaying
+        ? 'music'
+        : focusSessionActive
+          ? 'timer'
+          : 'status';
+
+  const effectiveSlide: IslandSlide = manualOverrideActive ? slide : contextSlide;
+
+  const triggerManualOverride = (target: IslandSlide) => {
+    setSlide(target);
+    setManualOverrideActive(true);
+    if (manualOverrideTimerRef.current !== null) {
+      window.clearTimeout(manualOverrideTimerRef.current);
+    }
+    manualOverrideTimerRef.current = window.setTimeout(() => {
+      setManualOverrideActive(false);
+      manualOverrideTimerRef.current = null;
+    }, 7000);
+  };
+
+  const cycleSlide = (dir: -1 | 1, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const idx = SLIDE_ORDER.indexOf(effectiveSlide);
+    const nextIdx = (idx + dir + SLIDE_ORDER.length) % SLIDE_ORDER.length;
+    triggerManualOverride(SLIDE_ORDER[nextIdx]);
+  };
+
+  const toggleExpanded = () => {
+    setExpanded((prev) => {
+      const next = !prev;
+      if (next) {
+        if (effectiveSlide === 'timer') setDrawerTab('timer');
+        else if (effectiveSlide === 'ai') setDrawerTab('ai');
+        else if (effectiveSlide === 'shelf') setDrawerTab('shelf');
+        else setDrawerTab('main');
+      }
+      return next;
+    });
+  };
+
+  const isDragHovering = dragHover || Boolean(externalDragHover);
+  const sourceLabel = currentTrack?.sourceLabel ?? 'MEDIA';
+
+  const isDistractionAlert = Boolean(focusDistracted && focusActive);
+
+  const shouldShowFull =
+    expanded ||
+    islandHovered ||
+    hoverGrace ||
+    isDragHovering ||
+    isDistractionAlert ||
+    companionState === 'peek_alert' ||
+    showVolume ||
+    showGestureBanner ||
+    showHoldProgress ||
+    isHandSignaling ||
+    Boolean(islandEvent) ||
+    aiBusy;
+
+  const isSlimMode = Boolean(autoHideIsland && !shouldShowFull);
+  const windowMode: IslandWindowMode = expanded
+    ? 'expanded'
+    : isSlimMode
+      ? 'slim'
+      : 'collapsed';
+
+  useEffect(() => {
+    onWindowModeChange?.(windowMode);
+  }, [windowMode, onWindowModeChange]);
+
+  const pillHeadline = (() => {
+    if (isDragHovering) return 'LEPAS UNTUK SIMPAN';
+    if (companionState === 'peek_alert') return 'ADA ORANG MENGINTIP!';
+    if (isDistractionAlert) return `EH, LAGI FOKUS! ${formatClock(focusRemainingSec)}`;
+    if (showVolume) return `VOLUME ${volumeOverlay}%`;
+    if (showGestureBanner && lastGesture) return lastGesture.actionLabel.toUpperCase();
+    if (showHoldProgress && holdPreview.type) return `TAHAN: ${GESTURE_LABELS[holdPreview.type].toUpperCase()}`;
+    if (isHandSignaling) return 'MENDETEKSI GESTUR...';
+    if (islandEvent) return islandEvent.label;
+    if (companionState === 'paused') return 'KAMERA DIJEDA';
+    if (companionState === 'away') return 'KAMU SEDANG PERGI';
+
+    switch (effectiveSlide) {
+      case 'music':
+        return currentTrack
+          ? `${sourceLabel} · ${currentTrack.title}`
+          : 'MEDIA · TIDAK ADA AKTIF';
+      case 'timer':
+        if (focusActive) {
+          return isAudioPlaying && currentTrack
+            ? `${formatClock(focusRemainingSec)} · ${currentTrack.title}`
+            : `TIMER ${formatClock(focusRemainingSec)}`;
+        }
+        return focusSessionActive
+          ? `TIMER JEDA ${formatClock(focusRemainingSec)}`
+          : `TIMER ${formatClock(focusRemainingSec)}`;
+      case 'shelf':
+        return `SHELF (${shelfItems.length} ITEM)`;
+      case 'ai':
+        return aiBusy ? 'MEMPROSES AI...' : 'TANYA / SURUH AI';
+      default:
+        return cameraActive
+          ? peekGuardEnabled
+            ? 'PEEK GUARD AKTIF'
+            : 'SIAP & MENGAWASI'
+          : 'SIAP MENEMANI';
+    }
+  })();
+
+  const borderColorClass = (() => {
+    if (isDragHovering) return 'border-[#D4FF00]';
+    if (companionState === 'peek_alert' || isDistractionAlert) return 'border-[#FF4D2E]';
+    if (showGestureBanner || showHoldProgress || isHandSignaling) {
+      return 'border-[#D4FF00]';
+    }
+    if (islandEvent) {
+      if (islandEvent.tone === 'danger') return 'border-[#FF4D2E]';
+      if (islandEvent.tone === 'good') return 'border-[#39FF88]';
+      if (islandEvent.tone === 'warn') return 'border-[#FFB800]';
+      return 'border-[#D4FF00]';
+    }
+    if (effectiveSlide === 'timer' && focusActive) return 'border-[#D4FF00]';
+    if (effectiveSlide === 'music' && isAudioPlaying) return 'border-[#39FF88]';
+    return 'border-[#F2EFE9]';
+  })();
+
+  const pillWidth = isSlimMode
+    ? 'w-[144px]'
+    : expanded
+      ? 'w-[min(94vw,420px)]'
+      : isDragHovering ||
+          isDistractionAlert ||
+          showGestureBanner ||
+          companionState === 'peek_alert' ||
+          Boolean(islandEvent) ||
+          isHandSignaling ||
+          (effectiveSlide === 'music' && isAudioPlaying) ||
+          (effectiveSlide === 'timer' && (focusActive || focusSessionActive))
+        ? 'w-[min(92vw,336px)]'
+        : 'w-[280px]';
+
+  const trackPct = currentTrack
+    ? Math.min(100, Math.round((trackProgressSec / Math.max(currentTrack.durationSec, 1)) * 100))
+    : 0;
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (!dragHover) setDragHover(true);
+  };
+
+  const handleDragLeave = () => {
+    setDragHover(false);
+  };
+
+  const updateIslandPointerGaze = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nx = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
+    const ny = ((e.clientY - rect.top) / Math.max(rect.height, 1)) * 2 - 1;
+    setIslandPointerGaze({
+      x: Math.max(-1, Math.min(1, nx)),
+      y: Math.max(-1, Math.min(1, ny)),
+    });
+  };
+
+  const saveBrowserFiles = async (fileList: File[]) => {
+    for (const file of fileList.slice(0, 5)) {
+      const isImage = file.type.startsWith('image/');
+      const previewUrl = isImage ? await fileToThumbnailDataUrl(file) : undefined;
+      const sizeLabel = formatBytes(file.size);
+      onDropShelfData(
+        file.name,
+        `${file.name} (${sizeLabel})`,
+        isImage ? 'image' : 'file',
+        { previewUrl, sizeLabel }
+      );
+    }
+    if (fileList.length > 0) {
+      setDrawerTab('shelf');
+      setExpanded(true);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragHover(false);
+    const files = Array.from(e.dataTransfer.files);
+    if (files.length > 0) {
+      await saveBrowserFiles(files);
+      return;
+    }
+
+    const uri = e.dataTransfer.getData('text/uri-list');
+    const text = e.dataTransfer.getData('text/plain');
+    const raw = (uri || text || '').trim();
+    if (!raw) return;
+
+    const isUrl = /^https?:\/\//i.test(raw);
+    onDropShelfData(
+      isUrl ? raw.replace(/^https?:\/\//i, '').slice(0, 34) : raw.slice(0, 34),
+      raw,
+      isUrl ? 'link' : 'text'
+    );
+    setDrawerTab('shelf');
+    setExpanded(true);
+  };
+
+  const handlePickFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (files.length > 0) {
+      await saveBrowserFiles(files);
+    }
+  };
+
+  const handleAddDraft = (e: React.FormEvent) => {
+    e.preventDefault();
+    const val = shelfDraft.trim();
+    if (!val) return;
+    const isUrl = /^https?:\/\//i.test(val);
+    onDropShelfData(
+      isUrl ? val.replace(/^https?:\/\//i, '').slice(0, 34) : val.slice(0, 34),
+      val,
+      isUrl ? 'link' : 'text'
+    );
+    setShelfDraft('');
+  };
+
+  const handleAiSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const val = aiInput.trim();
+    if (!val || aiBusy) return;
+    setAiInput('');
+    await onRunAiPrompt(val);
+  };
+
+  const activateItem = (item: ShelfItem) => {
+    if (item.filePath && onOpenShelfFile) {
+      onOpenShelfFile(item.filePath);
+      setFeedbackItemId({ id: item.id, text: 'Dibuka!' });
+    } else {
+      navigator.clipboard?.writeText(item.content).catch(() => {});
+      setFeedbackItemId({ id: item.id, text: 'Tersalin!' });
+    }
+    window.setTimeout(
+      () => setFeedbackItemId((cur) => (cur?.id === item.id ? null : cur)),
+      1400
+    );
+  };
+
+  const isBottom = islandPosition === 'bottom_center';
+  const outerPosClass = isBottom
+    ? `${inStandaloneWindow ? 'bottom-0' : 'bottom-3'} left-1/2 -translate-x-1/2`
+    : !inStandaloneWindow && islandPosition === 'top_right'
+      ? 'top-0 right-6'
+      : 'top-0 left-1/2 -translate-x-1/2';
+
+  const shellShapeClass = isBottom
+    ? 'rounded-[14px] border-2 flex flex-col-reverse'
+    : 'rounded-t-none rounded-b-[14px] border-2 border-t-0 flex flex-col';
+
+  const slimBorderColor = isSlimMode
+    ? focusActive
+      ? 'border-[#D4FF00]'
+      : isAudioPlaying
+        ? 'border-[#39FF88]'
+        : 'border-[#383732]'
+    : borderColorClass;
+
+  return (
+    <div className={`fixed ${outerPosClass} z-50 flex flex-col items-center`}>
+      <div
+        onMouseEnter={(e) => {
+          if (hoverGraceTimerRef.current !== null) {
+            window.clearTimeout(hoverGraceTimerRef.current);
+            hoverGraceTimerRef.current = null;
+          }
+          setHoverGrace(true);
+          setIslandHovered(true);
+          updateIslandPointerGaze(e);
+        }}
+        onMouseMove={updateIslandPointerGaze}
+        onMouseLeave={() => {
+          setIslandHovered(false);
+          setIslandPointerGaze({ x: 0, y: 0 });
+          if (hoverGraceTimerRef.current !== null) {
+            window.clearTimeout(hoverGraceTimerRef.current);
+          }
+          hoverGraceTimerRef.current = window.setTimeout(() => {
+            setHoverGrace(false);
+            hoverGraceTimerRef.current = null;
+          }, 420);
+        }}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={`group island-shell overflow-hidden ${pillWidth} ${shellShapeClass} ${slimBorderColor} bg-[#111110] text-[#F5F2EB] shadow-[4px_4px_0px_#000000]`}
+      >
+        {isSlimMode ? (
+          <button
+            type="button"
+            onClick={() => {
+              setHoverGrace(true);
+              setIslandHovered(true);
+            }}
+            aria-label="Munculkan Dynamic Island"
+            className="w-full h-[18px] px-3 flex items-center justify-between gap-2 cursor-pointer"
+          >
+            <div className="flex items-center gap-1">
+              <span
+                className={`w-2 h-1 rounded-[1px] ${
+                  isAudioPlaying ? 'bg-[#39FF88]' : focusActive ? 'bg-[#D4FF00]' : 'bg-[#F5F2EB]'
+                }`}
+              />
+              <span
+                className={`w-2 h-1 rounded-[1px] ${
+                  isAudioPlaying ? 'bg-[#39FF88]' : focusActive ? 'bg-[#D4FF00]' : 'bg-[#F5F2EB]'
+                }`}
+              />
+            </div>
+
+            {focusActive ? (
+              <span className="font-mono-num text-[10px] font-bold text-[#D4FF00] leading-none">
+                {formatClock(focusRemainingSec)}
+              </span>
+            ) : isAudioPlaying ? (
+              <span className="font-mono-num text-[9px] font-bold text-[#39FF88] leading-none">
+                PLAYING
+              </span>
+            ) : (
+              <span className="w-8 h-[2px] rounded-full bg-[#383732]" />
+            )}
+
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                !cameraActive || isPaused
+                  ? 'bg-[#5A5851]'
+                  : isAudioPlaying
+                    ? 'bg-[#39FF88]'
+                    : 'bg-[#D4FF00]'
+              }`}
+            />
+          </button>
+        ) : (
+          <>
+            {/* Top Capsule Bar */}
+            <div className="relative flex items-center justify-between gap-1.5 px-2 py-1 min-h-[36px]">
+          {!expanded && (
+            <button
+              type="button"
+              onClick={(e) => cycleSlide(-1, e)}
+              aria-label="Tampilan Dynamic Island sebelumnya"
+              className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 inline-flex items-center justify-center w-6 h-6 rounded-[4px] hover:bg-[#D4FF00] hover:text-[#0B0B0A] text-[#F5F2EB] cursor-pointer shrink-0"
+            >
+              <ChevronLeftIcon className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={toggleExpanded}
+            aria-expanded={expanded}
+            aria-label={expanded ? 'Tutup semua panel Dynamic Island' : 'Buka semua kontrol Dynamic Island'}
+            className={`flex-1 min-w-0 flex items-center justify-between gap-2 text-left cursor-pointer rounded-[6px] ${
+              expanded ? 'px-1 py-0.5' : 'px-1 py-0.5'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <GestryEyes
+                mood={
+                  isDistractionAlert
+                    ? 'peek_alert'
+                    : showGestureBanner || showHoldProgress
+                      ? 'gesture'
+                      : companionState
+                }
+                gazeX={islandHovered ? islandPointerGaze.x : gazeX}
+                gazeY={islandHovered ? islandPointerGaze.y : gazeY}
+                peekDirection={peekDirection}
+                calmMode={calmMode}
+                handDetected={isHandSignaling}
+                isPlayingMusic={isAudioPlaying}
+                isThinking={aiBusy}
+                isHovered={islandHovered}
+                isDragHover={isDragHovering}
+                size="sm"
+              />
+              {expanded ? (
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-xs font-extrabold tracking-tight text-[#F5F2EB]">
+                    GESTRY
+                  </span>
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      !cameraActive || isPaused ? 'bg-[#5A5851]' : 'bg-[#39FF88]'
+                    }`}
+                    title={cameraActive ? 'Kamera aktif' : 'Kamera siaga'}
+                  />
+                </div>
+              ) : (
+                <p
+                  className={`truncate text-[11px] font-bold tracking-wide ${
+                    companionState === 'peek_alert' || isDistractionAlert
+                      ? 'text-[#FF4D2E]'
+                      : showGestureBanner || showHoldProgress || isHandSignaling
+                        ? 'text-[#D4FF00]'
+                        : islandEvent
+                          ? islandEvent.tone === 'danger'
+                            ? 'text-[#FF4D2E]'
+                            : islandEvent.tone === 'good'
+                              ? 'text-[#39FF88]'
+                              : islandEvent.tone === 'warn'
+                                ? 'text-[#FFB800]'
+                                : 'text-[#D4FF00]'
+                          : effectiveSlide === 'timer' && focusActive
+                            ? 'text-[#D4FF00]'
+                            : effectiveSlide === 'music' && isAudioPlaying
+                              ? 'text-[#39FF88]'
+                              : 'text-[#F5F2EB]'
+                  } font-mono-num`}
+                >
+                  {pillHeadline}
+                </p>
+              )}
+            </div>
+
+            {!expanded && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                {showHoldProgress ? (
+                  <div className="w-8 h-2 border border-[#F2EFE9] bg-[#1E1E1B] overflow-hidden">
+                    <div
+                      className="h-full bg-[#D4FF00] transition-[width] duration-75"
+                      style={{ width: `${Math.round(holdPreview.progress * 100)}%` }}
+                    />
+                  </div>
+                ) : (
+                  <span
+                    className={`w-2.5 h-2.5 border border-[#0B0B0A] ${
+                      !cameraActive || isPaused
+                        ? 'bg-[#5A5851]'
+                        : companionState === 'peek_alert'
+                          ? 'bg-[#FF4D2E]'
+                          : companionState === 'away'
+                            ? 'bg-[#B5B0A4]'
+                            : 'bg-[#39FF88]'
+                    }`}
+                  />
+                )}
+              </div>
+            )}
+          </button>
+
+          {!expanded && (
+            <div className="flex items-center gap-0.5 shrink-0">
+              {effectiveSlide === 'music' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleAudio();
+                    }}
+                    aria-label={isAudioPlaying ? 'Jeda media' : 'Putar media'}
+                    className="inline-flex items-center justify-center w-6 h-6 rounded-[4px] bg-[#D4FF00] text-[#0B0B0A] cursor-pointer"
+                  >
+                    {isAudioPlaying ? <PauseIcon className="w-3 h-3" /> : <PlayIcon className="w-3 h-3" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onNextTrack();
+                    }}
+                    aria-label="Media berikutnya"
+                    className="inline-flex items-center justify-center w-6 h-6 rounded-[4px] bg-[#1E1E1B] hover:bg-[#2E2E2A] text-[#F5F2EB] cursor-pointer"
+                  >
+                    <ChevronRightIcon className="w-3 h-3" />
+                  </button>
+                </>
+              )}
+              {effectiveSlide === 'timer' && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleFocus();
+                  }}
+                  aria-label={focusActive ? 'Jeda timer' : 'Mulai timer'}
+                  className="inline-flex items-center justify-center w-6 h-6 rounded-[4px] bg-[#D4FF00] text-[#0B0B0A] cursor-pointer"
+                >
+                  {focusActive ? <PauseIcon className="w-3 h-3" /> : <PlayIcon className="w-3 h-3" />}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={(e) => cycleSlide(1, e)}
+                aria-label="Tampilan Dynamic Island berikutnya"
+                className="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity duration-150 inline-flex items-center justify-center w-6 h-6 rounded-[4px] hover:bg-[#D4FF00] hover:text-[#0B0B0A] text-[#F5F2EB] cursor-pointer"
+              >
+                <ChevronRightIcon className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {expanded && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              {onOpenDashboard && (
+                <button
+                  type="button"
+                  onClick={onOpenDashboard}
+                  className="min-h-[28px] px-2.5 py-1 rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] text-[10px] font-extrabold cursor-pointer"
+                >
+                  Dashboard
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setExpanded(false)}
+                aria-label="Tutup Dynamic Island"
+                className="w-7 h-7 rounded-[4px] border border-[#383732] bg-[#1E1E1B] hover:border-[#F2EFE9] hover:text-[#D4FF00] text-xs font-extrabold text-[#F5F2EB] inline-flex items-center justify-center cursor-pointer"
+              >
+                ×
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Hover Slide Dots (Collapsed) */}
+        {!expanded && (
+          <div className="h-0 group-hover:h-3.5 opacity-0 group-hover:opacity-100 transition-all duration-200 flex items-center justify-center gap-1.5 overflow-hidden">
+            {SLIDE_ORDER.map((s) => (
+              <button
+                key={s}
+                type="button"
+                aria-label={`Tampilkan ${SLIDE_LABELS[s]}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  triggerManualOverride(s);
+                }}
+                className={`h-1 transition-all cursor-pointer ${
+                  effectiveSlide === s ? 'w-4 bg-[#D4FF00]' : 'w-1.5 bg-[#5A5851] hover:bg-[#B5B0A4]'
+                }`}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Expanded Compact Tabbed Notch (Zero Scrollbar) */}
+        <div
+          className={`grid transition-[grid-template-rows,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            expanded ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+          }`}
+        >
+          <div className="overflow-hidden">
+            <div
+              className={`px-3.5 pb-3.5 pt-2.5 space-y-3 ${
+                isBottom ? 'border-b border-[#272723]' : 'border-t border-[#272723]'
+              }`}
+            >
+              {/* 4 Mini Tabs */}
+              <div
+                role="tablist"
+                aria-label="Tab Dynamic Island"
+                className="grid grid-cols-4 gap-1 p-1 rounded-[5px] bg-[#0B0B0A] border border-[#272723]"
+              >
+                {DRAWER_TABS.map((t) => {
+                  const active = drawerTab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setDrawerTab(t.id)}
+                      className={`min-h-[26px] rounded-[3px] text-[11px] font-bold cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[#D4FF00] text-[#0B0B0A]'
+                          : 'text-[#B5B0A4] hover:text-[#F5F2EB]'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Tab 1: Utama (Media + 2x2 Quick Toggles) */}
+              {drawerTab === 'main' && (
+                <div className="space-y-2.5">
+                  <div className="rounded-[5px] border border-[#2C2C27] bg-[#181815] p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p
+                          className={`font-mono-num text-[10px] font-bold ${
+                            currentTrack ? 'text-[#39FF88]' : 'text-[#B5B0A4]'
+                          }`}
+                        >
+                          {currentTrack
+                            ? `${sourceLabel} // ${isAudioPlaying ? 'DIPUTAR' : 'JEDA'}`
+                            : 'MEDIA // SIAGA'}
+                        </p>
+                        <p className="text-xs font-bold truncate mt-0.5">
+                          {currentTrack ? currentTrack.title : 'Tidak ada media diputar'}
+                        </p>
+                        <p className="text-[11px] text-[#B5B0A4] truncate">
+                          {currentTrack
+                            ? `${currentTrack.artist}${currentTrack.album ? ` · ${currentTrack.album}` : ''}`
+                            : 'Putar Spotify, Chrome, YouTube, atau VLC'}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={onPrevTrack}
+                          disabled={!currentTrack}
+                          aria-label="Media sebelumnya"
+                          className="w-7 h-7 rounded-[4px] border border-[#383732] hover:border-[#F2EFE9] bg-[#141412] inline-flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <ChevronLeftIcon className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onToggleAudio}
+                          disabled={!currentTrack}
+                          aria-label={isAudioPlaying ? 'Jeda media' : 'Putar media'}
+                          className="w-7 h-7 rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] inline-flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          {isAudioPlaying ? <PauseIcon className="w-3.5 h-3.5" /> : <PlayIcon className="w-3.5 h-3.5" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onNextTrack}
+                          disabled={!currentTrack}
+                          aria-label="Media berikutnya"
+                          className="w-7 h-7 rounded-[4px] border border-[#383732] hover:border-[#F2EFE9] bg-[#141412] inline-flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <ChevronRightIcon className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="h-1 w-full bg-[#2B2B27] overflow-hidden rounded-[2px]">
+                      <div
+                        className="h-full bg-[#39FF88] transition-[width] duration-300"
+                        style={{ width: `${trackPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={onToggleCamera}
+                        className={`flex-1 flex items-center justify-center gap-1.5 min-h-[34px] rounded-[4px] border text-[11px] font-bold px-2 cursor-pointer ${
+                          cameraActive
+                            ? 'border-[#383732] bg-[#1E1E1B] text-[#F5F2EB]'
+                            : 'border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A]'
+                        }`}
+                      >
+                        <CameraIcon className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{cameraActive ? 'Kamera ON' : 'Kamera OFF'}</span>
+                      </button>
+                      {cameraActive && (
+                        <button
+                          type="button"
+                          onClick={onTogglePause}
+                          aria-label={isPaused ? 'Lanjutkan kamera' : 'Jeda privasi kamera'}
+                          title={isPaused ? 'Lanjutkan kamera' : 'Jeda privasi kamera'}
+                          className={`w-8 min-h-[34px] rounded-[4px] border inline-flex items-center justify-center cursor-pointer shrink-0 ${
+                            isPaused
+                              ? 'border-[#FFB800] bg-[#2B2109] text-[#FFB800]'
+                              : 'border-[#383732] bg-[#181815] text-[#F5F2EB]'
+                          }`}
+                        >
+                          {isPaused ? <PlayIcon className="w-3 h-3" /> : <PauseIcon className="w-3 h-3" />}
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={onToggleAirGesture}
+                      className={`flex items-center justify-center gap-1.5 min-h-[34px] rounded-[4px] border text-[11px] font-bold px-2 cursor-pointer ${
+                        airGestureEnabled
+                          ? 'border-[#39FF88] bg-[#10291B] text-[#39FF88]'
+                          : 'border-[#383732] bg-[#181815] text-[#B5B0A4]'
+                      }`}
+                    >
+                      <HandWaveIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>Gestur: {airGestureEnabled ? 'ON' : 'OFF'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={onTogglePeekGuard}
+                      className={`flex items-center justify-center gap-1.5 min-h-[34px] rounded-[4px] border text-[11px] font-bold px-2 cursor-pointer ${
+                        peekGuardEnabled
+                          ? 'border-[#FFB800] bg-[#2B2109] text-[#FFB800]'
+                          : 'border-[#383732] bg-[#181815] text-[#B5B0A4]'
+                      }`}
+                    >
+                      <ShieldIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>Peek Guard</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (primaryRoutineName) {
+                          onRunPrimaryRoutine();
+                        } else {
+                          onOpenRoutines?.();
+                        }
+                        setExpanded(false);
+                      }}
+                      className="flex items-center justify-center gap-1.5 min-h-[34px] rounded-[4px] border border-[#383732] hover:border-[#D4FF00] bg-[#181815] hover:bg-[#D4FF00] text-[#F5F2EB] hover:text-[#0B0B0A] text-[11px] font-bold px-2 cursor-pointer transition-colors"
+                    >
+                      <SparkIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">{primaryRoutineName || 'Buat Mode'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Tab 2: Timer */}
+              {drawerTab === 'timer' && (
+                <div className="rounded-[5px] border border-[#2C2C27] bg-[#181815] p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ClockIcon className="w-4 h-4 text-[#D4FF00]" />
+                      <span className="font-mono-num text-2xl font-extrabold tracking-tight text-[#D4FF00]">
+                        {formatClock(focusRemainingSec)}
+                      </span>
+                    </div>
+                    <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 rounded-[2px] border border-[#383732] bg-[#0B0B0A] text-[#B5B0A4]">
+                      {focusActive ? 'BERJALAN' : focusSessionActive ? 'DIJEDA' : 'SIAP'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {TIMER_PRESETS.map((mins) => (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => onSaveFocusMinutes(mins)}
+                        className={`min-h-[28px] rounded-[4px] border text-[11px] font-mono-num font-bold cursor-pointer ${
+                          focusMinutes === mins
+                            ? 'border-[#D4FF00] bg-[#1E1E1B] text-[#D4FF00]'
+                            : 'border-[#383732] bg-[#0B0B0A] text-[#B5B0A4] hover:text-[#F5F2EB]'
+                        }`}
+                      >
+                        {mins}m
+                      </button>
+                    ))}
+                  </div>
+
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const val = Number(timerDraftMinutes);
+                      if (Number.isFinite(val)) onSaveFocusMinutes(val);
+                    }}
+                    className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#272723]"
+                  >
+                    <input
+                      type="number"
+                      min={1}
+                      max={180}
+                      value={timerDraftMinutes}
+                      onChange={(e) => setTimerDraftMinutes(e.target.value)}
+                      aria-label="Durasi timer dalam menit"
+                      className="w-14 rounded-[4px] border border-[#383732] focus:border-[#D4FF00] bg-[#0B0B0A] px-2 py-1 font-mono-num text-xs text-[#F5F2EB]"
+                    />
+                    <span className="text-[11px] text-[#B5B0A4]">mnt</span>
+                    <button
+                      type="submit"
+                      className="min-h-[28px] px-2.5 rounded-[4px] border border-[#383732] bg-[#1E1E1B] hover:border-[#F2EFE9] text-[11px] font-bold cursor-pointer"
+                    >
+                      Simpan
+                    </button>
+                    <div className="flex-1" />
+                    <button
+                      type="button"
+                      onClick={onToggleFocus}
+                      className="min-h-[28px] px-3 rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] text-[11px] font-extrabold cursor-pointer"
+                    >
+                      {focusActive ? 'Jeda' : 'Mulai'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onResetFocus}
+                      className="min-h-[28px] px-2 rounded-[4px] border border-[#383732] bg-[#0B0B0A] hover:border-[#F2EFE9] text-[11px] font-bold text-[#F5F2EB] cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                    {(focusActive || focusSessionActive) && (
+                      <button
+                        type="button"
+                        onClick={onEndFocus}
+                        className="min-h-[28px] px-2 rounded-[4px] border border-[#FF4D2E] bg-[#2E1510] text-[11px] font-bold text-[#FF4D2E] cursor-pointer"
+                      >
+                        Akhiri
+                      </button>
+                    )}
+                  </form>
+                </div>
+              )}
+
+              {/* Tab 3: AI */}
+              {drawerTab === 'ai' && (
+                <div className="rounded-[5px] border border-[#2C2C27] bg-[#181815] p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-mono-num font-bold text-[#F5F2EB]">
+                      {hasAiKey ? AI_PROVIDERS[aiProvider].name.toUpperCase() : 'MODE OFFLINE PINTAR'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenAiSettings();
+                        setExpanded(false);
+                      }}
+                      className="font-bold text-[#D4FF00] hover:underline cursor-pointer"
+                    >
+                      {hasAiKey ? 'Atur AI' : 'Pasang API Key'}
+                    </button>
+                  </div>
+
+                  <form onSubmit={handleAiSubmit} className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={aiInput}
+                      onChange={(e) => setAiInput(e.target.value)}
+                      placeholder="buka spotify tulus, timer 20m..."
+                      className="flex-1 min-w-0 rounded-[4px] bg-[#0B0B0A] border border-[#383732] focus:border-[#D4FF00] px-2.5 py-1.5 text-xs text-[#F5F2EB] placeholder:text-[#7F7B71]"
+                    />
+                    <button
+                      type="submit"
+                      disabled={aiBusy}
+                      className="min-h-[32px] px-3 rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] disabled:opacity-50 text-xs font-extrabold cursor-pointer shrink-0"
+                    >
+                      {aiBusy ? '...' : 'Kirim'}
+                    </button>
+                  </form>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {QUICK_ISLAND_AI.map((q) => (
+                      <button
+                        key={q.label}
+                        type="button"
+                        onClick={() => onRunAiPrompt(q.prompt)}
+                        className="min-h-[26px] px-2 py-0.5 rounded-[4px] border border-[#383732] hover:border-[#D4FF00] bg-[#0B0B0A] text-[11px] font-medium text-[#B5B0A4] hover:text-[#F5F2EB] cursor-pointer"
+                      >
+                        {q.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Tab 4: Shelf */}
+              {drawerTab === 'shelf' && (
+                <div className="rounded-[5px] border border-[#2C2C27] bg-[#181815] p-3 space-y-2.5">
+                  <form onSubmit={handleAddDraft} className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={shelfDraft}
+                      onChange={(e) => setShelfDraft(e.target.value)}
+                      placeholder="Simpan catatan atau link cepat..."
+                      className="flex-1 min-w-0 rounded-[4px] bg-[#0B0B0A] border border-[#383732] focus:border-[#D4FF00] px-2.5 py-1.5 text-xs text-[#F5F2EB] placeholder:text-[#7F7B71]"
+                    />
+                    <button
+                      type="submit"
+                      className="min-h-[32px] px-2.5 rounded-[4px] border border-[#383732] bg-[#1E1E1B] hover:border-[#D4FF00] hover:text-[#D4FF00] text-[11px] font-bold cursor-pointer shrink-0"
+                    >
+                      Simpan
+                    </button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      className="hidden"
+                      onChange={handlePickFiles}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="min-h-[32px] px-2.5 rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] text-[11px] font-extrabold cursor-pointer shrink-0"
+                    >
+                      + File
+                    </button>
+                  </form>
+
+                  {shelfItems.length > 0 ? (
+                    <ul className="space-y-1">
+                      {shelfItems.slice(0, 3).map((item) => {
+                        const badgeLabel =
+                          item.kind === 'image'
+                            ? 'FOTO'
+                            : item.kind === 'file'
+                              ? 'FILE'
+                              : item.kind === 'link'
+                                ? 'LINK'
+                                : 'TEKS';
+                        const feedback = feedbackItemId?.id === item.id ? feedbackItemId.text : null;
+
+                        return (
+                          <li
+                            key={item.id}
+                            className="flex items-center justify-between gap-2 px-2 py-1 rounded-[4px] border border-[#2C2C27] bg-[#0B0B0A] text-[11px]"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => activateItem(item)}
+                              title={
+                                item.filePath
+                                  ? `Klik untuk buka: ${item.filePath}`
+                                  : `Klik untuk salin: ${item.content}`
+                              }
+                              className="flex items-center gap-2 min-w-0 flex-1 text-left text-[#F5F2EB] hover:text-[#D4FF00] cursor-pointer"
+                            >
+                              {item.kind === 'image' && item.previewUrl ? (
+                                <img
+                                  src={item.previewUrl}
+                                  alt={item.title}
+                                  className="w-6 h-6 rounded-[2px] object-cover border border-[#383732] shrink-0"
+                                />
+                              ) : (
+                                <span className="font-mono-num text-[9px] font-bold px-1.5 py-0.5 rounded-[2px] border border-[#383732] bg-[#181815] text-[#D4FF00] shrink-0">
+                                  {badgeLabel}
+                                </span>
+                              )}
+                              <span className="truncate flex-1">{feedback ?? item.title}</span>
+                              {item.sizeLabel && !feedback && (
+                                <span className="font-mono-num text-[9px] text-[#7F7B71] shrink-0">
+                                  {item.sizeLabel}
+                                </span>
+                              )}
+                            </button>
+
+                            <div className="flex items-center gap-0.5 shrink-0">
+                              {item.filePath && onRevealShelfFile && (
+                                <button
+                                  type="button"
+                                  onClick={() => onRevealShelfFile(item.filePath!)}
+                                  aria-label={`Tampilkan folder ${item.title}`}
+                                  title="Tampilkan di File Explorer"
+                                  className="text-[#B5B0A4] hover:text-[#D4FF00] cursor-pointer p-1"
+                                >
+                                  <FolderIcon className="w-3 h-3" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => onRemoveShelfItem(item.id)}
+                                aria-label={`Hapus ${item.title}`}
+                                className="text-[#B5B0A4] hover:text-[#FF4D2E] cursor-pointer p-1"
+                              >
+                                <TrashIcon className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="text-[11px] text-[#B5B0A4] text-center py-2">
+                      Tarik file, foto, link, atau teks ke atas kapsul untuk simpan sementara.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

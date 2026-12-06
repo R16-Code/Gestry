@@ -1,0 +1,390 @@
+use serde::Serialize;
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowsMediaInfo {
+    pub active: bool,
+    pub source_app: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub is_playing: bool,
+    pub position_sec: u64,
+    pub duration_sec: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowsSystemPulse {
+    pub active_window_title: String,
+    pub audio_device_name: String,
+    pub audio_is_wireless: bool,
+    pub wifi_connected: bool,
+    pub wifi_ssid: String,
+}
+
+#[cfg(windows)]
+mod platform_impl {
+    use super::{WindowsMediaInfo, WindowsSystemPulse};
+    use windows::{
+        Media::Control::{
+            GlobalSystemMediaTransportControlsSession,
+            GlobalSystemMediaTransportControlsSessionManager,
+            GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+        },
+        Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation},
+        Win32::{
+            Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
+            Foundation::HWND,
+            Media::Audio::{
+                eConsole, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator,
+                MMDeviceEnumerator,
+            },
+            System::Com::{
+                CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
+            },
+            UI::{
+                Input::KeyboardAndMouse::{
+                    RegisterHotKey, SendInput, INPUT, INPUT_0, INPUT_MOUSE, MOD_ALT,
+                    MOD_NOREPEAT, MOUSEEVENTF_WHEEL, MOUSEINPUT,
+                },
+                WindowsAndMessaging::{
+                    GetForegroundWindow, GetMessageW, GetWindowTextW, MSG, WM_HOTKEY,
+                },
+            },
+        },
+    };
+
+    fn ensure_com() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    }
+
+    fn pick_session(
+        manager: &GlobalSystemMediaTransportControlsSessionManager,
+    ) -> Option<GlobalSystemMediaTransportControlsSession> {
+        if let Ok(sessions) = manager.GetSessions() {
+            if let Ok(count) = sessions.Size() {
+                for idx in 0..count {
+                    if let Ok(session) = sessions.GetAt(idx) {
+                        if let Ok(app_id) = session.SourceAppUserModelId() {
+                            if app_id.to_string_lossy().to_lowercase().contains("spotify") {
+                                return Some(session);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        manager.GetCurrentSession().ok()
+    }
+
+    pub fn get_media_session_sync() -> WindowsMediaInfo {
+        ensure_com();
+
+        let Ok(op) = GlobalSystemMediaTransportControlsSessionManager::RequestAsync() else {
+            return WindowsMediaInfo::default();
+        };
+        let Ok(manager) = op.get() else {
+            return WindowsMediaInfo::default();
+        };
+        let Some(session) = pick_session(&manager) else {
+            return WindowsMediaInfo::default();
+        };
+
+        let source_app = session
+            .SourceAppUserModelId()
+            .map(|s| s.to_string_lossy())
+            .unwrap_or_default();
+
+        let (title, artist, album) = match session.TryGetMediaPropertiesAsync() {
+            Ok(props_op) => match props_op.get() {
+                Ok(props) => (
+                    props.Title().map(|s| s.to_string_lossy()).unwrap_or_default(),
+                    props.Artist().map(|s| s.to_string_lossy()).unwrap_or_default(),
+                    props.AlbumTitle().map(|s| s.to_string_lossy()).unwrap_or_default(),
+                ),
+                Err(_) => (String::new(), String::new(), String::new()),
+            },
+            Err(_) => (String::new(), String::new(), String::new()),
+        };
+
+        let is_playing = session
+            .GetPlaybackInfo()
+            .and_then(|info| info.PlaybackStatus())
+            .map(|status| status == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
+            .unwrap_or(false);
+
+        let (position_sec, duration_sec) = match session.GetTimelineProperties() {
+            Ok(tl) => {
+                let pos = tl
+                    .Position()
+                    .map(|t| (t.Duration.max(0) as u64) / 10_000_000)
+                    .unwrap_or(0);
+                let dur = tl
+                    .EndTime()
+                    .map(|t| (t.Duration.max(0) as u64) / 10_000_000)
+                    .unwrap_or(0);
+                (pos, dur)
+            }
+            Err(_) => (0, 0),
+        };
+
+        WindowsMediaInfo {
+            active: !title.trim().is_empty(),
+            source_app,
+            title,
+            artist,
+            album,
+            is_playing,
+            position_sec,
+            duration_sec,
+        }
+    }
+
+    pub fn control_media_sync(action: &str) -> Result<bool, String> {
+        ensure_com();
+        let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
+            .map_err(|e| e.to_string())?
+            .get()
+            .map_err(|e| e.to_string())?;
+
+        let Some(session) = pick_session(&manager) else {
+            return Ok(false);
+        };
+
+        let ok = match action {
+            "toggle" => session
+                .TryTogglePlayPauseAsync()
+                .map_err(|e| e.to_string())?
+                .get()
+                .map_err(|e| e.to_string())?,
+            "play" => session
+                .TryPlayAsync()
+                .map_err(|e| e.to_string())?
+                .get()
+                .map_err(|e| e.to_string())?,
+            "pause" => session
+                .TryPauseAsync()
+                .map_err(|e| e.to_string())?
+                .get()
+                .map_err(|e| e.to_string())?,
+            "next" => session
+                .TrySkipNextAsync()
+                .map_err(|e| e.to_string())?
+                .get()
+                .map_err(|e| e.to_string())?,
+            "prev" => session
+                .TrySkipPreviousAsync()
+                .map_err(|e| e.to_string())?
+                .get()
+                .map_err(|e| e.to_string())?,
+            other => return Err(format!("Unsupported media action: {other}")),
+        };
+
+        Ok(ok)
+    }
+
+    fn with_endpoint_volume<T, F>(f: F) -> Result<T, String>
+    where
+        F: FnOnce(&IAudioEndpointVolume) -> Result<T, String>,
+    {
+        ensure_com();
+        unsafe {
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                    .map_err(|e| e.to_string())?;
+            let device = enumerator
+                .GetDefaultAudioEndpoint(eRender, eConsole)
+                .map_err(|e| e.to_string())?;
+            let endpoint: IAudioEndpointVolume = device
+                .Activate(CLSCTX_ALL, None)
+                .map_err(|e| e.to_string())?;
+            f(&endpoint)
+        }
+    }
+
+    pub fn get_system_volume_sync() -> Result<u8, String> {
+        with_endpoint_volume(|endpoint| {
+            let scalar = unsafe { endpoint.GetMasterVolumeLevelScalar() }
+                .map_err(|e| e.to_string())?;
+            Ok((scalar.clamp(0.0, 1.0) * 100.0).round() as u8)
+        })
+    }
+
+    pub fn set_system_volume_sync(percent: u8) -> Result<u8, String> {
+        let clamped = percent.min(100);
+        with_endpoint_volume(|endpoint| {
+            let scalar = (clamped as f32) / 100.0;
+            unsafe { endpoint.SetMasterVolumeLevelScalar(scalar, std::ptr::null()) }
+                .map_err(|e| e.to_string())?;
+            Ok(clamped)
+        })
+    }
+
+    pub fn scroll_os_sync(delta: i32) -> Result<(), String> {
+        let input = INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dx: 0,
+                    dy: 0,
+                    mouseData: delta as u32,
+                    dwFlags: MOUSEEVENTF_WHEEL,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        let sent = unsafe { SendInput(&[input], std::mem::size_of::<INPUT>() as i32) };
+        if sent == 0 {
+            return Err("SendInput wheel scroll returned 0".to_string());
+        }
+        Ok(())
+    }
+
+    fn detect_wireless_audio(name: &str) -> bool {
+        let lower = name.to_ascii_lowercase();
+        const KEYWORDS: &[&str] = &[
+            "bluetooth",
+            "buds",
+            "pods",
+            "tws",
+            "headset",
+            "headphone",
+            "earbud",
+            "hands-free",
+            "stereo",
+            "wireless",
+            "jbl",
+            "sony",
+            "anker",
+            "soundcore",
+            "baseus",
+            "xiaomi",
+            "redmi",
+            "realme",
+            "samsung",
+            "huawei",
+            "bose",
+            "sennheiser",
+            "marshall",
+            "moondrop",
+            "edifier",
+            "qcy",
+            "haylou",
+            "lenovo",
+            "thinkplus",
+            "airpods",
+            "galaxy buds",
+        ];
+        KEYWORDS.iter().any(|kw| lower.contains(kw))
+    }
+
+    pub fn get_system_pulse_sync() -> WindowsSystemPulse {
+        ensure_com();
+        let mut pulse = WindowsSystemPulse::default();
+
+        // 1. Foreground Window Title (Smart Focus Watchdog)
+        let hwnd = unsafe { GetForegroundWindow() };
+        if !hwnd.0.is_null() {
+            let mut buf = [0u16; 256];
+            let len = unsafe { GetWindowTextW(hwnd, &mut buf) };
+            if len > 0 {
+                pulse.active_window_title = String::from_utf16_lossy(&buf[..len as usize]);
+            }
+        }
+
+        // 2. Default Render Audio Device Friendly Name (TWS / Bluetooth / Speaker)
+        unsafe {
+            if let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(
+                &MMDeviceEnumerator,
+                None,
+                CLSCTX_ALL,
+            ) {
+                if let Ok(device) = enumerator.GetDefaultAudioEndpoint(eRender, eConsole) {
+                    if let Ok(store) = device.OpenPropertyStore(STGM_READ) {
+                        if let Ok(prop) = store.GetValue(&PKEY_Device_FriendlyName) {
+                            let name = prop.to_string().trim().to_string();
+                            if !name.is_empty() {
+                                pulse.audio_is_wireless = detect_wireless_audio(&name);
+                                pulse.audio_device_name = name;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Real Windows Network / Wi-Fi Status & SSID
+        if let Ok(profile) = NetworkInformation::GetInternetConnectionProfile() {
+            if let Ok(level) = profile.GetNetworkConnectivityLevel() {
+                pulse.wifi_connected = matches!(
+                    level,
+                    NetworkConnectivityLevel::InternetAccess
+                        | NetworkConnectivityLevel::LocalAccess
+                );
+            }
+            if profile.IsWlanConnectionProfile().unwrap_or(false) {
+                if let Ok(details) = profile.WlanConnectionProfileDetails() {
+                    if let Ok(ssid) = details.GetConnectedSsid() {
+                        pulse.wifi_ssid = ssid.to_string_lossy();
+                    }
+                }
+            }
+        }
+
+        pulse
+    }
+
+    pub fn start_global_hotkey_listener<F: Fn() + Send + 'static>(on_toggle: F) {
+        std::thread::spawn(move || {
+            // Alt + G global hotkey (VK_G = 0x47)
+            let ok = unsafe { RegisterHotKey(HWND::default(), 1, MOD_ALT | MOD_NOREPEAT, 0x47) };
+            if ok.is_err() {
+                return;
+            }
+            let mut msg = MSG::default();
+            while unsafe { GetMessageW(&mut msg, HWND::default(), 0, 0) }.as_bool() {
+                if msg.message == WM_HOTKEY && msg.wParam.0 == 1 {
+                    on_toggle();
+                }
+            }
+        });
+    }
+}
+
+#[cfg(not(windows))]
+mod platform_impl {
+    use super::{WindowsMediaInfo, WindowsSystemPulse};
+
+    pub fn get_media_session_sync() -> WindowsMediaInfo {
+        WindowsMediaInfo::default()
+    }
+
+    pub fn control_media_sync(_action: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+
+    pub fn get_system_volume_sync() -> Result<u8, String> {
+        Err("Windows Core Audio only available on Windows".to_string())
+    }
+
+    pub fn set_system_volume_sync(percent: u8) -> Result<u8, String> {
+        Ok(percent.min(100))
+    }
+
+    pub fn scroll_os_sync(_delta: i32) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn get_system_pulse_sync() -> WindowsSystemPulse {
+        WindowsSystemPulse::default()
+    }
+
+    pub fn start_global_hotkey_listener<F: Fn() + Send + 'static>(_on_toggle: F) {}
+}
+
+pub use platform_impl::{
+    control_media_sync, get_media_session_sync, get_system_pulse_sync, get_system_volume_sync,
+    scroll_os_sync, set_system_volume_sync, start_global_hotkey_listener,
+};

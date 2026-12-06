@@ -1,0 +1,196 @@
+import { getCurrentWebview } from '@tauri-apps/api/webview';
+import { useEffect, useState } from 'react';
+import { createThumbnailDataUrl } from '../core/thumbnail';
+import type { IslandWindowMode } from '../core/types';
+import {
+  configureIslandWindow,
+  emitIslandAction,
+  emitIslandReady,
+  inspectDroppedFile,
+  listenIslandState,
+  openLocalFile,
+  revealLocalFile,
+  showDashboardWindow,
+  type IslandStatePayload,
+} from '../platform/tauriBridge';
+import { DynamicIsland } from './DynamicIsland';
+
+const INITIAL_ISLAND_STATE: IslandStatePayload = {
+  companionState: 'idle',
+  gazeX: 0,
+  gazeY: 0,
+  peekDirection: 1,
+  calmMode: false,
+  autoHideIsland: true,
+  islandPosition: 'top_center',
+  cameraActive: false,
+  isPaused: false,
+  handDetected: false,
+  islandEvent: null,
+  airGestureEnabled: true,
+  peekGuardEnabled: false,
+  primaryRoutineName: '',
+  focusDistracted: false,
+  isAudioPlaying: false,
+  currentTrack: null,
+  trackProgressSec: 0,
+  focusActive: false,
+  focusSessionActive: false,
+  focusMinutes: 25,
+  focusRemainingSec: 25 * 60,
+  volumeOverlay: null,
+  lastGesture: null,
+  holdPreview: { type: null, progress: 0 },
+  shelfItems: [],
+  aiProvider: 'gemini',
+  hasAiKey: false,
+  aiBusy: false,
+};
+
+export function IslandWindowApp() {
+  const [state, setState] = useState<IslandStatePayload>(INITIAL_ISLAND_STATE);
+  const [externalDragHover, setExternalDragHover] = useState(false);
+  const [shelfDropPulse, setShelfDropPulse] = useState(0);
+  const [windowMode, setWindowMode] = useState<IslandWindowMode>('slim');
+
+  useEffect(() => {
+    configureIslandWindow(windowMode, state.islandPosition);
+  }, [windowMode, state.islandPosition]);
+
+  useEffect(() => {
+    document.documentElement.dataset.window = 'island';
+    let unlistenState: (() => void) | undefined;
+    let unlistenDragDrop: (() => void) | undefined;
+
+    listenIslandState((payload) => {
+      setState(payload);
+    }).then((fn) => {
+      unlistenState = fn;
+      emitIslandReady();
+    });
+
+    getCurrentWebview()
+      .onDragDropEvent(async (event) => {
+        if (event.payload.type === 'enter' || event.payload.type === 'over') {
+          setExternalDragHover(true);
+        } else if (event.payload.type === 'leave') {
+          setExternalDragHover(false);
+        } else if (event.payload.type === 'drop') {
+          setExternalDragHover(false);
+          const paths = event.payload.paths ?? [];
+          for (const rawPath of paths.slice(0, 5)) {
+            const info = await inspectDroppedFile(rawPath);
+            if (!info) continue;
+            const previewUrl =
+              info.isImage && info.previewDataUrl
+                ? await createThumbnailDataUrl(info.previewDataUrl)
+                : undefined;
+            await emitIslandAction({
+              type: 'drop_shelf',
+              title: info.name,
+              content: info.path,
+              kind: info.isImage ? 'image' : 'file',
+              filePath: info.path,
+              previewUrl,
+              sizeLabel: info.sizeLabel,
+            });
+          }
+          if (paths.length > 0) {
+            setShelfDropPulse((n) => n + 1);
+          }
+        }
+      })
+      .then((fn) => {
+        unlistenDragDrop = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      unlistenState?.();
+      unlistenDragDrop?.();
+      delete document.documentElement.dataset.window;
+    };
+  }, []);
+
+  const handleOpenDashboard = () => {
+    showDashboardWindow();
+  };
+
+  return (
+    <div className="min-h-screen w-full bg-transparent">
+      <DynamicIsland
+        companionState={state.companionState}
+        gazeX={state.gazeX}
+        gazeY={state.gazeY}
+        peekDirection={state.peekDirection}
+        calmMode={state.calmMode}
+        autoHideIsland={state.autoHideIsland}
+        islandPosition={state.islandPosition}
+        inStandaloneWindow={true}
+        cameraActive={state.cameraActive}
+        isPaused={state.isPaused}
+        handDetected={state.handDetected}
+        islandEvent={state.islandEvent}
+        airGestureEnabled={state.airGestureEnabled}
+        peekGuardEnabled={state.peekGuardEnabled}
+        primaryRoutineName={state.primaryRoutineName}
+        focusDistracted={state.focusDistracted}
+        isAudioPlaying={state.isAudioPlaying}
+        currentTrack={state.currentTrack}
+        trackProgressSec={state.trackProgressSec}
+        focusActive={state.focusActive}
+        focusSessionActive={state.focusSessionActive}
+        focusMinutes={state.focusMinutes}
+        focusRemainingSec={state.focusRemainingSec}
+        volumeOverlay={state.volumeOverlay}
+        lastGesture={state.lastGesture}
+        holdPreview={state.holdPreview}
+        shelfItems={state.shelfItems}
+        aiProvider={state.aiProvider}
+        hasAiKey={state.hasAiKey}
+        aiBusy={state.aiBusy}
+        externalDragHover={externalDragHover}
+        shelfDropPulse={shelfDropPulse}
+        onWindowModeChange={setWindowMode}
+        onOpenDashboard={handleOpenDashboard}
+        onToggleCamera={() => emitIslandAction({ type: 'toggle_camera' })}
+        onTogglePause={() => emitIslandAction({ type: 'toggle_pause' })}
+        onToggleAirGesture={() => emitIslandAction({ type: 'toggle_air_gesture' })}
+        onTogglePeekGuard={() => emitIslandAction({ type: 'toggle_peek_guard' })}
+        onRunPrimaryRoutine={() => emitIslandAction({ type: 'run_primary_routine' })}
+        onOpenRoutines={() => {
+          emitIslandAction({ type: 'open_routines_view' });
+          showDashboardWindow();
+        }}
+        onToggleAudio={() => emitIslandAction({ type: 'toggle_audio' })}
+        onNextTrack={() => emitIslandAction({ type: 'next_track' })}
+        onPrevTrack={() => emitIslandAction({ type: 'prev_track' })}
+        onToggleFocus={() => emitIslandAction({ type: 'toggle_focus' })}
+        onSaveFocusMinutes={(minutes) => emitIslandAction({ type: 'save_focus_minutes', minutes })}
+        onResetFocus={() => emitIslandAction({ type: 'reset_focus' })}
+        onEndFocus={() => emitIslandAction({ type: 'end_focus' })}
+        onRunAiPrompt={async (prompt) => {
+          await emitIslandAction({ type: 'run_ai_prompt', prompt });
+        }}
+        onOpenAiSettings={() => {
+          emitIslandAction({ type: 'open_ai_settings' });
+          showDashboardWindow();
+        }}
+        onDropShelfData={(title, content, kind, meta) =>
+          emitIslandAction({
+            type: 'drop_shelf',
+            title,
+            content,
+            kind,
+            filePath: meta?.filePath,
+            previewUrl: meta?.previewUrl,
+            sizeLabel: meta?.sizeLabel,
+          })
+        }
+        onOpenShelfFile={(path) => openLocalFile(path)}
+        onRevealShelfFile={(path) => revealLocalFile(path)}
+        onRemoveShelfItem={(id) => emitIslandAction({ type: 'remove_shelf', id })}
+      />
+    </div>
+  );
+}

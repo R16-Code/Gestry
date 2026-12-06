@@ -1,0 +1,1632 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AiAssistantView } from './components/AiAssistantView';
+import { DailyHome } from './components/DailyHome';
+import { DynamicIsland } from './components/DynamicIsland';
+import { GesturesView } from './components/GesturesView';
+import {
+  CameraIcon,
+  CameraOffIcon,
+  GestryLogoMark,
+  GridIcon,
+  HandWaveIcon,
+  SlidersIcon,
+  SparkIcon,
+  VolumeIcon,
+  VolumeMuteIcon,
+} from './components/Icons';
+import { PeekGuardCurtain } from './components/PeekGuardCurtain';
+import { RoutinesView } from './components/RoutinesView';
+import { SettingsView } from './components/SettingsView';
+import { DAILY_ACTIONS, DEFAULT_GESTURE_BINDINGS } from './core/actions';
+import { runAiCommand } from './core/aiAssistant';
+import { GESTURE_LABELS, GestureRecognizer } from './core/gestureRecognizer';
+import {
+  playFocusDone,
+  playGestureChime,
+  playPeekAlertChime,
+} from './core/soundSynth';
+import {
+  clearAllLogs,
+  createEmptyDailyLog,
+  loadSettings,
+  loadShelf,
+  loadTodayLog,
+  saveSettings,
+  saveShelf,
+  saveTodayLog,
+} from './core/storage';
+import type {
+  AiCommandResult,
+  AiCommandStep,
+  AiConfig,
+  AppView,
+  CameraStatus,
+  CompanionState,
+  DailyActionId,
+  DailyLog,
+  GestureEvent,
+  GestureHoldPreview,
+  GestureType,
+  IslandEvent,
+  ShelfItem,
+  SpotifyTrack,
+  UserSettings,
+  VisionSample,
+} from './core/types';
+import { VisionEngine } from './core/visionEngine';
+import {
+  controlWindowsMedia,
+  emitIslandState,
+  getWindowsMediaSession,
+  getWindowsSystemPulse,
+  getWindowsVolume,
+  hideDashboardWindow,
+  isTauriRuntime,
+  launchAppTarget,
+  launchWorkspaceRoutine,
+  listInstalledApps,
+  listenIslandAction,
+  listenIslandReady,
+  openExternalTarget,
+  scrollWindowsOS,
+  setWindowsVolume,
+  type InstalledApp,
+  type IslandStatePayload,
+  type WindowsMediaInfo,
+} from './platform/tauriBridge';
+import { platformAdapter } from './platform/webAdapter';
+
+function detectMediaSource(sourceApp: string, title: string, artist: string): string {
+  const combined = `${sourceApp} ${title} ${artist}`.toLowerCase();
+  if (combined.includes('spotify')) return 'SPOTIFY';
+  if (combined.includes('youtube')) return 'YOUTUBE';
+  if (combined.includes('netflix')) return 'NETFLIX';
+  if (combined.includes('twitch')) return 'TWITCH';
+  if (combined.includes('disney')) return 'DISNEY+';
+  if (combined.includes('prime video') || combined.includes('primevideo')) return 'PRIME VIDEO';
+  if (combined.includes('soundcloud')) return 'SOUNDCLOUD';
+  if (combined.includes('apple music') || combined.includes('itunes')) return 'APPLE MUSIC';
+  if (combined.includes('vlc')) return 'VLC';
+  if (
+    combined.includes('mpv') ||
+    combined.includes('potplayer') ||
+    combined.includes('mpc-hc') ||
+    combined.includes('zunevideo') ||
+    combined.includes('media player')
+  ) {
+    return 'VIDEO PLAYER';
+  }
+  const appLower = sourceApp.toLowerCase();
+  if (appLower.includes('chrome')) return 'CHROME';
+  if (appLower.includes('msedge') || appLower.includes('edge')) return 'EDGE';
+  if (appLower.includes('firefox')) return 'FIREFOX';
+  if (appLower.includes('brave')) return 'BRAVE';
+  if (appLower.includes('opera')) return 'OPERA';
+  const cleaned = sourceApp
+    .replace(/\.exe$/i, '')
+    .split(/[!\\/]/)
+    .pop()
+    ?.trim();
+  if (cleaned) return cleaned.slice(0, 14).toUpperCase();
+  return 'MEDIA';
+}
+
+export default function App() {
+  const inTauri = isTauriRuntime();
+  const [settings, setSettings] = useState<UserSettings>(() => loadSettings());
+  const [todayLog, setTodayLog] = useState<DailyLog>(() => loadTodayLog());
+  const [shelfItems, setShelfItems] = useState<ShelfItem[]>(() => loadShelf());
+  const [activeView, setActiveView] = useState<AppView>('home');
+
+  // Camera & vision state
+  const [cameraStatus, setCameraStatus] = useState<CameraStatus>('off');
+  const [mediaStream, setMediaStream] = useState<MediaStream | null>(null);
+  const [loadingMessage, setLoadingMessage] = useState('');
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
+  const [latestSample, setLatestSample] = useState<VisionSample | null>(null);
+  const [isAway, setIsAway] = useState(false);
+
+  // Interactive expression & gaze
+  const [previewMood, setPreviewMood] = useState<CompanionState | null>(null);
+  const [pointerGaze, setPointerGaze] = useState({ x: 0, y: 0 });
+  const [liveGaze, setLiveGaze] = useState({ x: 0, y: 0 });
+  const [peekDirection, setPeekDirection] = useState(1);
+
+  // Peek Guard & Signature OS Features
+  const [peekCurtainOpen, setPeekCurtainOpen] = useState(false);
+  const [peekIsSimulation, setPeekIsSimulation] = useState(false);
+  const [installedApps, setInstalledApps] = useState<InstalledApp[]>([]);
+  const [focusDistracted, setFocusDistracted] = useState(false);
+
+  // Focus Timer
+  const [focusActive, setFocusActive] = useState(false);
+  const [focusSessionActive, setFocusSessionActive] = useState(false);
+  const [focusRemainingSec, setFocusRemainingSec] = useState(() => loadSettings().focusMinutes * 60);
+
+  // Windows SMTC Media & Volume
+  const [winMedia, setWinMedia] = useState<WindowsMediaInfo | null>(null);
+  const [volumePercent, setVolumePercent] = useState(70);
+  const [volumeOverlay, setVolumeOverlay] = useState<number | null>(null);
+  const [lastGesture, setLastGesture] = useState<GestureEvent | null>(null);
+  const [holdPreview, setHoldPreview] = useState<GestureHoldPreview>({ type: null, progress: 0 });
+
+  // AI Assistant state
+  const [aiBusy, setAiBusy] = useState(false);
+  const [lastAiResult, setLastAiResult] = useState<AiCommandResult | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [islandEvent, setIslandEvent] = useState<IslandEvent | null>(null);
+
+  // Refs for persistent camera loop
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const mainPaneRef = useRef<HTMLElement | null>(null);
+  const visionRef = useRef<VisionEngine | null>(null);
+  const gestureRecognizerRef = useRef(new GestureRecognizer());
+  const settingsRef = useRef(settings);
+  const isPausedRef = useRef(isPaused);
+  const peekDismissedUntilRef = useRef(0);
+  const multiFaceSinceRef = useRef<number | null>(null);
+  const zeroFaceSinceRef = useRef<number | null>(null);
+  const autoPausedByAwayRef = useRef(false);
+  const gestureBannerTimerRef = useRef<number | null>(null);
+  const volumeBannerTimerRef = useRef<number | null>(null);
+  const islandEventTimerRef = useRef<number | null>(null);
+  const volumePercentRef = useRef(volumePercent);
+  const isAudioPlayingRef = useRef(false);
+  const winMediaRef = useRef<WindowsMediaInfo | null>(winMedia);
+  const cameraControlRef = useRef<{
+    status: CameraStatus;
+    start: () => void;
+    stop: () => void;
+  }>({ status: 'off', start: () => {}, stop: () => {} });
+  const lastSmtcKeyRef = useRef('');
+  const lastSmtcPlayingRef = useRef<boolean | null>(null);
+  const lastOsVolumeSyncRef = useRef(0);
+  const focusActiveRef = useRef(focusActive);
+  const prevAudioDeviceRef = useRef<string | null>(null);
+  const prevWifiKeyRef = useRef<string | null>(null);
+  const wasDistractedRef = useRef(false);
+  const lastWatchdogChimeRef = useRef(0);
+
+  const smtcActive = Boolean(inTauri && winMedia?.active && winMedia.title.trim());
+  const liveSourceLabel =
+    smtcActive && winMedia
+      ? detectMediaSource(winMedia.sourceApp, winMedia.title, winMedia.artist)
+      : 'MEDIA';
+  const currentTrack: SpotifyTrack | null =
+    smtcActive && winMedia
+      ? {
+          id: `smtc:${winMedia.sourceApp || 'windows'}`,
+          title: winMedia.title,
+          artist: winMedia.artist.trim() || liveSourceLabel,
+          album: winMedia.album.trim(),
+          sourceLabel: liveSourceLabel,
+          durationSec: Math.max(1, winMedia.durationSec || 180),
+        }
+      : null;
+  const effectiveAudioPlaying = Boolean(smtcActive && winMedia?.isPlaying);
+  const effectiveTrackProgressSec =
+    smtcActive && winMedia ? winMedia.positionSec : 0;
+
+  settingsRef.current = settings;
+  isPausedRef.current = isPaused;
+  volumePercentRef.current = volumePercent;
+  isAudioPlayingRef.current = effectiveAudioPlaying;
+  winMediaRef.current = winMedia;
+  focusActiveRef.current = focusActive;
+
+  useEffect(() => {
+    saveSettings(settings);
+  }, [settings]);
+
+  useEffect(() => {
+    saveTodayLog(todayLog);
+  }, [todayLog]);
+
+  useEffect(() => {
+    saveShelf(shelfItems);
+  }, [shelfItems]);
+
+  useEffect(() => {
+    return () => {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      visionRef.current?.dispose();
+      if (gestureBannerTimerRef.current) window.clearTimeout(gestureBannerTimerRef.current);
+      if (volumeBannerTimerRef.current) window.clearTimeout(volumeBannerTimerRef.current);
+      if (islandEventTimerRef.current) window.clearTimeout(islandEventTimerRef.current);
+    };
+  }, []);
+
+  const pushIslandEvent = useCallback(
+    (label: string, tone: IslandEvent['tone'] = 'volt', durationMs = 2800) => {
+      setIslandEvent({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        label,
+        tone,
+        timestamp: Date.now(),
+      });
+      if (islandEventTimerRef.current) window.clearTimeout(islandEventTimerRef.current);
+      islandEventTimerRef.current = window.setTimeout(() => setIslandEvent(null), durationMs);
+    },
+    []
+  );
+
+  // Listen to browser online/offline connectivity events (web fallback)
+  useEffect(() => {
+    if (inTauri) return;
+    const onOffline = () => pushIslandEvent('WI-FI TERPUTUS', 'danger', 3600);
+    const onOnline = () => pushIslandEvent('WI-FI TERSAMBUNG', 'good', 3000);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [inTauri, pushIslandEvent]);
+
+  // Scan Start Menu apps + monitor real Windows TWS Bluetooth, Wi-Fi & active window Watchdog
+  useEffect(() => {
+    if (!inTauri) return;
+    let alive = true;
+
+    listInstalledApps().then((apps) => {
+      if (alive) setInstalledApps(apps);
+    });
+
+    const pollPulse = async () => {
+      const pulse = await getWindowsSystemPulse();
+      if (!alive || !pulse) return;
+
+      // 1. Real TWS / Bluetooth / Speaker audio output alerts
+      const rawAudio = pulse.audioDeviceName.trim();
+      if (rawAudio) {
+        if (prevAudioDeviceRef.current === null) {
+          prevAudioDeviceRef.current = rawAudio;
+        } else if (prevAudioDeviceRef.current !== rawAudio) {
+          prevAudioDeviceRef.current = rawAudio;
+          const shortName = rawAudio.replace(/\s+Hands-Free.*$/i, '').slice(0, 24).toUpperCase();
+          if (pulse.audioIsWireless) {
+            pushIslandEvent(`TWS TERSAMBUNG · ${shortName}`, 'good', 4200);
+            if (settingsRef.current.soundEnabled) playGestureChime();
+          } else {
+            pushIslandEvent(`AUDIO · ${shortName}`, 'warn', 3200);
+          }
+        }
+      }
+
+      // 2. Real Windows Wi-Fi SSID & network alerts
+      const wifiKey = pulse.wifiConnected ? pulse.wifiSsid.trim() || 'ONLINE' : 'OFFLINE';
+      if (prevWifiKeyRef.current === null) {
+        prevWifiKeyRef.current = wifiKey;
+      } else if (prevWifiKeyRef.current !== wifiKey) {
+        prevWifiKeyRef.current = wifiKey;
+        if (pulse.wifiConnected) {
+          const label = pulse.wifiSsid.trim()
+            ? `WI-FI · ${pulse.wifiSsid.trim().toUpperCase()}`
+            : 'WI-FI TERSAMBUNG';
+          pushIslandEvent(label, 'good', 3800);
+        } else {
+          pushIslandEvent('WI-FI TERPUTUS', 'danger', 4500);
+        }
+      }
+
+      // 3. Smart Focus Watchdog
+      const curSettings = settingsRef.current;
+      if (focusActiveRef.current && curSettings.focusWatchdogEnabled) {
+        const titleLower = pulse.activeWindowTitle.trim().toLowerCase();
+        const isDistracting =
+          Boolean(titleLower) &&
+          !titleLower.includes('gestry') &&
+          curSettings.distractionKeywords.some(
+            (kw) => kw.trim() && titleLower.includes(kw.trim().toLowerCase())
+          );
+
+        if (isDistracting) {
+          setFocusDistracted(true);
+          const now = Date.now();
+          if (!wasDistractedRef.current || now - lastWatchdogChimeRef.current > 12000) {
+            if (curSettings.soundEnabled) playPeekAlertChime();
+            lastWatchdogChimeRef.current = now;
+          }
+          wasDistractedRef.current = true;
+        } else if (wasDistractedRef.current) {
+          wasDistractedRef.current = false;
+          setFocusDistracted(false);
+          pushIslandEvent('BAGUS! LANJUT FOKUS', 'good', 2600);
+        }
+      } else if (wasDistractedRef.current) {
+        wasDistractedRef.current = false;
+        setFocusDistracted(false);
+      }
+    };
+
+    pollPulse();
+    const id = window.setInterval(pollPulse, 1800);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [inTauri, pushIslandEvent]);
+
+  useEffect(() => {
+    if (cameraStatus === 'ready' && settings.airGestureEnabled && visionRef.current) {
+      visionRef.current.initHand().catch(() => {});
+    }
+  }, [cameraStatus, settings.airGestureEnabled]);
+
+  const updateSettings = useCallback(
+    (patch: Partial<UserSettings>) => {
+      setSettings((prev) => {
+        const next = { ...prev, ...patch };
+        if (typeof patch.focusMinutes === 'number' && !focusActive && !focusSessionActive) {
+          setFocusRemainingSec(patch.focusMinutes * 60);
+        }
+        return next;
+      });
+    },
+    [focusActive, focusSessionActive]
+  );
+
+  const appendLog = useCallback((title: string, detail: string) => {
+    setTodayLog((prev) => ({
+      ...prev,
+      recentActions: [
+        { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, title, detail, timestamp: Date.now() },
+        ...prev.recentActions,
+      ].slice(0, 20),
+    }));
+  }, []);
+
+  // Sync initial Windows volume + poll live Spotify / Windows SMTC media session
+  useEffect(() => {
+    if (!inTauri) return;
+    let alive = true;
+
+    getWindowsVolume().then((vol) => {
+      if (alive && typeof vol === 'number') {
+        setVolumePercent(vol);
+      }
+    });
+
+    const syncMedia = async () => {
+      const info = await getWindowsMediaSession();
+      if (!alive || !info) return;
+      setWinMedia(info);
+
+      if (info.active && info.title.trim()) {
+        const key = `${info.title}::${info.artist}`;
+        if (lastSmtcKeyRef.current !== key) {
+          lastSmtcKeyRef.current = key;
+          lastSmtcPlayingRef.current = info.isPlaying;
+          if (info.isPlaying) {
+            pushIslandEvent(`MEMUTAR: ${info.title.toUpperCase()}`, 'good', 2600);
+          }
+        } else if (lastSmtcPlayingRef.current !== info.isPlaying) {
+          lastSmtcPlayingRef.current = info.isPlaying;
+          const src = detectMediaSource(info.sourceApp, info.title, info.artist);
+          pushIslandEvent(
+            info.isPlaying ? `MEMUTAR: ${info.title.toUpperCase()}` : `${src} DIJEDA`,
+            info.isPlaying ? 'good' : 'warn',
+            2000
+          );
+        }
+      } else {
+        lastSmtcKeyRef.current = '';
+        lastSmtcPlayingRef.current = null;
+      }
+    };
+
+    syncMedia();
+    const id = window.setInterval(syncMedia, 1200);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [inTauri, pushIslandEvent]);
+
+  const toggleAudio = useCallback(() => {
+    const live = winMediaRef.current;
+    if (inTauri && live?.active) {
+      const nextPlaying = !live.isPlaying;
+      controlWindowsMedia('toggle').then(() => {
+        window.setTimeout(() => {
+          getWindowsMediaSession().then((info) => {
+            if (info) setWinMedia(info);
+          });
+        }, 250);
+      });
+      const src = detectMediaSource(live.sourceApp, live.title, live.artist);
+      setWinMedia((prev) => (prev ? { ...prev, isPlaying: nextPlaying } : prev));
+      pushIslandEvent(
+        nextPlaying ? `MEMUTAR: ${live.title.toUpperCase()}` : `${src} DIJEDA`,
+        nextPlaying ? 'good' : 'warn',
+        2200
+      );
+      return;
+    }
+
+    pushIslandEvent('TIDAK ADA MEDIA AKTIF', 'warn', 2000);
+  }, [inTauri, pushIslandEvent]);
+
+  const cycleTrack = useCallback(
+    (dir: 1 | -1) => {
+      const live = winMediaRef.current;
+      if (inTauri && live?.active) {
+        controlWindowsMedia(dir === 1 ? 'next' : 'prev').then(() => {
+          window.setTimeout(() => {
+            getWindowsMediaSession().then((info) => {
+              if (info) setWinMedia(info);
+            });
+          }, 320);
+        });
+        pushIslandEvent(dir === 1 ? 'MEDIA BERIKUTNYA' : 'MEDIA SEBELUMNYA', 'good', 1800);
+        return;
+      }
+
+      pushIslandEvent('TIDAK ADA MEDIA AKTIF', 'warn', 1800);
+    },
+    [inTauri, pushIslandEvent]
+  );
+
+  const applyVolume = useCallback(
+    (nextVol: number) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(nextVol)));
+      setVolumePercent(clamped);
+      setVolumeOverlay(clamped);
+
+      if (inTauri) {
+        const now = Date.now();
+        if (now - lastOsVolumeSyncRef.current >= 45) {
+          lastOsVolumeSyncRef.current = now;
+          setWindowsVolume(clamped);
+        }
+      }
+
+      if (volumeBannerTimerRef.current) window.clearTimeout(volumeBannerTimerRef.current);
+      volumeBannerTimerRef.current = window.setTimeout(() => setVolumeOverlay(null), 1300);
+    },
+    [inTauri]
+  );
+
+  const scrollReader = useCallback(
+    (deltaY: number) => {
+      if (mainPaneRef.current) {
+        mainPaneRef.current.scrollBy({ top: deltaY, behavior: 'smooth' });
+      } else {
+        window.scrollBy({ top: deltaY, behavior: 'smooth' });
+      }
+      if (inTauri) {
+        // Negative mouseData scrolls downward on Windows
+        scrollWindowsOS(deltaY > 0 ? -360 : 360);
+      }
+    },
+    [inTauri]
+  );
+
+  const handleDropShelfData = useCallback(
+    (
+      title: string,
+      content: string,
+      kind: ShelfItem['kind'],
+      meta?: { filePath?: string; previewUrl?: string; sizeLabel?: string }
+    ) => {
+      setShelfItems((prev) =>
+        [
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            kind,
+            title,
+            content,
+            filePath: meta?.filePath,
+            previewUrl: meta?.previewUrl,
+            sizeLabel: meta?.sizeLabel,
+            createdAt: Date.now(),
+          },
+          ...prev,
+        ].slice(0, 12)
+      );
+      pushIslandEvent('DISIMPAN KE SHELF', 'volt', 2200);
+    },
+    [pushIslandEvent]
+  );
+
+  const handleRunRoutine = useCallback(
+    (routineId?: string) => {
+      const list = settingsRef.current.routines;
+      const targetRoutine = (routineId ? list.find((r) => r.id === routineId) : undefined) ?? list[0];
+      if (!targetRoutine) {
+        pushIslandEvent('BELUM ADA MODE AKTIVITAS', 'warn', 2200);
+        return;
+      }
+
+      const targets = targetRoutine.apps.map((a) => a.target).filter(Boolean);
+      if (targets.length > 0) {
+        launchWorkspaceRoutine(targets).then((opened) => {
+          if (opened.length < targets.length) {
+            pushIslandEvent(
+              `${targetRoutine.name.toUpperCase()} · ${opened.length}/${targets.length} APP DIBUKA`,
+              opened.length === 0 ? 'danger' : 'warn',
+              3400
+            );
+          }
+        });
+      }
+      if (targetRoutine.startFocusMinutes && targetRoutine.startFocusMinutes > 0) {
+        const mins = Math.max(1, Math.min(180, Math.round(targetRoutine.startFocusMinutes)));
+        updateSettings({ focusMinutes: mins });
+        setFocusRemainingSec(mins * 60);
+        setFocusSessionActive(true);
+        setFocusActive(true);
+      }
+      if (targetRoutine.enablePeekGuard) {
+        updateSettings({ peekGuardEnabled: true });
+      }
+      if (settingsRef.current.soundEnabled) {
+        playGestureChime();
+      }
+      appendLog(
+        targetRoutine.name,
+        targetRoutine.apps.map((a) => a.name).join(', ') || 'Mode dijalankan'
+      );
+      pushIslandEvent(`MENJALANKAN: ${targetRoutine.name.toUpperCase()}`, 'volt', 3000);
+    },
+    [appendLog, pushIslandEvent, updateSettings]
+  );
+
+  const handleToggleFocus = useCallback(() => {
+    setFocusActive((prev) => {
+      const next = !prev;
+      if (next) {
+        setFocusSessionActive(true);
+      } else {
+        setFocusDistracted(false);
+        wasDistractedRef.current = false;
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSaveFocusMinutes = useCallback(
+    (minutes: number) => {
+      const clamped = Math.max(1, Math.min(180, Math.round(minutes)));
+      updateSettings({ focusMinutes: clamped });
+      setFocusActive(false);
+      setFocusSessionActive(false);
+      setFocusRemainingSec(clamped * 60);
+      pushIslandEvent(`TIMER DISIMPAN (${clamped}M)`, 'volt', 2000);
+    },
+    [pushIslandEvent, updateSettings]
+  );
+
+  const handleResetFocus = useCallback(() => {
+    const targetSec = settingsRef.current.focusMinutes * 60;
+    setFocusActive(false);
+    setFocusSessionActive(false);
+    setFocusRemainingSec(targetSec);
+    pushIslandEvent('TIMER DIRESET', 'volt', 1800);
+  }, [pushIslandEvent]);
+
+  const handleEndFocus = useCallback(() => {
+    const targetSec = settingsRef.current.focusMinutes * 60;
+    setFocusActive(false);
+    setFocusSessionActive(false);
+    setFocusRemainingSec(targetSec);
+    appendLog('Timer Fokus Diakhiri', `Direset ke ${settingsRef.current.focusMinutes} menit`);
+    pushIslandEvent('TIMER DIAKHIRI', 'warn', 2000);
+  }, [appendLog, pushIslandEvent]);
+
+  const runAction = useCallback(
+    (actionId: DailyActionId, gestureLabel: string, type: GestureType) => {
+      if (actionId === 'none') return;
+      if (settingsRef.current.soundEnabled) playGestureChime();
+
+      const actionLabel = DAILY_ACTIONS[actionId].label;
+      const evt: GestureEvent = {
+        type,
+        gestureLabel,
+        actionId,
+        actionLabel,
+        timestamp: Date.now(),
+      };
+
+      setLastGesture(evt);
+      setTodayLog((prev) => ({
+        ...prev,
+        gesturesTriggered: prev.gesturesTriggered + 1,
+      }));
+      appendLog(gestureLabel, actionLabel);
+
+      if (gestureBannerTimerRef.current) window.clearTimeout(gestureBannerTimerRef.current);
+      gestureBannerTimerRef.current = window.setTimeout(() => setLastGesture(null), 2000);
+
+      switch (actionId) {
+        case 'toggle_media':
+          toggleAudio();
+          break;
+        case 'next_track':
+          cycleTrack(1);
+          break;
+        case 'prev_track':
+          cycleTrack(-1);
+          break;
+        case 'scroll_down':
+          scrollReader(140);
+          break;
+        case 'scroll_up':
+          scrollReader(-140);
+          break;
+        case 'turn_off_camera':
+          if (cameraControlRef.current.status === 'ready') {
+            cameraControlRef.current.stop();
+            pushIslandEvent('KAMERA DIMATIKAN', 'warn', 2200);
+          }
+          break;
+        case 'toggle_air_gesture': {
+          const next = !settingsRef.current.airGestureEnabled;
+          updateSettings({ airGestureEnabled: next });
+          pushIslandEvent(next ? 'GESTUR DIAKTIFKAN' : 'GESTUR DIMATIKAN', next ? 'good' : 'warn', 2200);
+          break;
+        }
+        case 'toggle_peek_guard':
+          updateSettings({ peekGuardEnabled: !settingsRef.current.peekGuardEnabled });
+          break;
+        case 'run_primary_routine':
+          handleRunRoutine();
+          break;
+        case 'toggle_focus':
+          handleToggleFocus();
+          break;
+      }
+    },
+    [appendLog, cycleTrack, handleRunRoutine, handleToggleFocus, pushIslandEvent, scrollReader, toggleAudio, updateSettings]
+  );
+
+  const executeAiSteps = useCallback(
+    (steps: AiCommandStep[]) => {
+      let openedSpotifyApp = false;
+
+      for (const step of steps) {
+        switch (step.tool) {
+          case 'open_spotify': {
+            let q = step.value?.trim() ?? '';
+            if (/^(?:app|aplikasi|desktop|web|play|putar|buka)$/i.test(q)) {
+              q = '';
+            }
+            const webUrl = q
+              ? `https://open.spotify.com/search/${encodeURIComponent(q)}`
+              : 'https://open.spotify.com/';
+
+            if (inTauri) {
+              const nativeUri = q ? `spotify:search:${encodeURIComponent(q)}` : 'spotify:';
+              openedSpotifyApp = true;
+              openExternalTarget(nativeUri).then((ok) => {
+                if (!ok) {
+                  openExternalTarget(webUrl);
+                }
+              });
+            } else {
+              openExternalTarget(webUrl);
+            }
+            break;
+          }
+          case 'open_youtube': {
+            const q = step.value?.trim();
+            const url = q
+              ? `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`
+              : 'https://www.youtube.com/';
+            openExternalTarget(url);
+            break;
+          }
+          case 'open_url': {
+            if (step.value && /^https?:\/\//i.test(step.value)) {
+              openExternalTarget(step.value);
+            }
+            break;
+          }
+          case 'media_control': {
+            const v = step.value;
+            if (v === 'play' && inTauri && openedSpotifyApp) {
+              window.setTimeout(async () => {
+                const info = await getWindowsMediaSession();
+                if (info?.active) {
+                  if (!info.isPlaying) {
+                    await controlWindowsMedia('play');
+                  }
+                  return;
+                }
+                window.setTimeout(() => {
+                  controlWindowsMedia('play');
+                }, 1800);
+              }, 1800);
+            } else if (v === 'play' && !isAudioPlayingRef.current) {
+              toggleAudio();
+            } else if (v === 'pause' && isAudioPlayingRef.current) {
+              toggleAudio();
+            } else if (v === 'toggle') {
+              toggleAudio();
+            } else if (v === 'next') {
+              cycleTrack(1);
+            } else if (v === 'prev') {
+              cycleTrack(-1);
+            } else if (v === 'volume_up') {
+              applyVolume(volumePercentRef.current + 12);
+            } else if (v === 'volume_down') {
+              applyVolume(volumePercentRef.current - 12);
+            }
+            break;
+          }
+          case 'set_timer': {
+            if (step.value === 'stop') {
+              setFocusActive(false);
+              setFocusSessionActive(false);
+            } else {
+              const mins =
+                step.numberValue && step.numberValue > 0
+                  ? Math.max(1, Math.min(180, Math.round(step.numberValue)))
+                  : settingsRef.current.focusMinutes;
+              setFocusRemainingSec(Math.round(mins * 60));
+              setFocusSessionActive(true);
+              setFocusActive(true);
+            }
+            break;
+          }
+          case 'toggle_peek_guard': {
+            const next =
+              step.value === 'on'
+                ? true
+                : step.value === 'off'
+                  ? false
+                  : !settingsRef.current.peekGuardEnabled;
+            updateSettings({ peekGuardEnabled: next });
+            break;
+          }
+          case 'launch_app': {
+            const targetApp = step.value?.trim();
+            if (targetApp) {
+              launchAppTarget(targetApp).then((opened) => {
+                if (!opened) {
+                  pushIslandEvent(`APP TIDAK DITEMUKAN: ${targetApp.toUpperCase()}`, 'warn', 2600);
+                }
+              });
+            }
+            break;
+          }
+          case 'run_routine': {
+            const wanted = step.value?.trim().toLowerCase() ?? '';
+            const list = settingsRef.current.routines;
+            const matched = list.find(
+              (r) => r.name.toLowerCase() === wanted || r.name.toLowerCase().includes(wanted)
+            );
+            handleRunRoutine(matched?.id);
+            break;
+          }
+          case 'save_shelf': {
+            if (step.value) {
+              const isUrl = /^https?:\/\//i.test(step.value);
+              handleDropShelfData(step.value.slice(0, 34), step.value, isUrl ? 'link' : 'text');
+            }
+            break;
+          }
+          case 'scroll_page': {
+            scrollReader(step.value === 'up' ? -160 : 160);
+            break;
+          }
+        }
+      }
+    },
+    [
+      applyVolume,
+      cycleTrack,
+      handleDropShelfData,
+      handleRunRoutine,
+      inTauri,
+      pushIslandEvent,
+      scrollReader,
+      toggleAudio,
+      updateSettings,
+    ]
+  );
+
+  const handleRunAiPrompt = useCallback(
+    async (prompt: string) => {
+      setAiBusy(true);
+      setAiError(null);
+      try {
+        const routineNames = settingsRef.current.routines.map((r) => r.name);
+        const result = await runAiCommand(prompt, settingsRef.current.aiConfig, routineNames);
+        if (result.resolvedModel && result.resolvedModel !== settingsRef.current.aiConfig.model) {
+          updateSettings({
+            aiConfig: {
+              ...settingsRef.current.aiConfig,
+              model: result.resolvedModel,
+            },
+          });
+        }
+        setLastAiResult(result);
+        executeAiSteps(result.steps);
+        setTodayLog((prev) => ({
+          ...prev,
+          aiCommandsRun: prev.aiCommandsRun + 1,
+        }));
+        appendLog('Perintah AI', prompt.slice(0, 48));
+        if (settingsRef.current.soundEnabled && result.steps.length > 0) {
+          playGestureChime();
+        }
+      } catch (err) {
+        setAiError(err instanceof Error ? err.message : 'Gagal menjalankan perintah AI.');
+      } finally {
+        setAiBusy(false);
+      }
+    },
+    [appendLog, executeAiSteps, updateSettings]
+  );
+
+  const handleSimulateGesture = useCallback(
+    (type: GestureType) => {
+      const actionId = settingsRef.current.gestureBindings[type];
+      runAction(actionId, GESTURE_LABELS[type], type);
+    },
+    [runAction]
+  );
+
+  const stopCamera = useCallback(() => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setMediaStream(null);
+    if (videoRef.current) videoRef.current.srcObject = null;
+    setCameraStatus('off');
+    setLatestSample(null);
+    setIsPaused(false);
+    setIsAway(false);
+    setHoldPreview({ type: null, progress: 0 });
+    gestureRecognizerRef.current.reset();
+    multiFaceSinceRef.current = null;
+    zeroFaceSinceRef.current = null;
+  }, []);
+
+  const startCamera = useCallback(async () => {
+    if (cameraStatus === 'loading' || cameraStatus === 'ready') return;
+    setCameraError(null);
+    setPreviewMood(null);
+    setCameraStatus('loading');
+    setLoadingMessage('Meminta izin akses webcam...');
+
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error('Browser ini tidak mendukung akses webcam lokal.');
+      }
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' },
+        audio: false,
+      });
+
+      streamRef.current = stream;
+      setMediaStream(stream);
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+
+      if (!visionRef.current) {
+        visionRef.current = new VisionEngine();
+      }
+      await visionRef.current.initFace((msg) => setLoadingMessage(msg));
+
+      if (settingsRef.current.airGestureEnabled || settingsRef.current.pinchVolumeEnabled) {
+        visionRef.current.initHand((msg) => setLoadingMessage(msg)).catch(() => {});
+      }
+
+      setCameraStatus('ready');
+      setIsPaused(false);
+      setIsAway(false);
+    } catch (err) {
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+      setCameraStatus('error');
+      const msg =
+        err instanceof DOMException && err.name === 'NotAllowedError'
+          ? 'Izin kamera ditolak. Klik ikon gembok di address bar browser untuk mengizinkan kamera.'
+          : err instanceof Error
+            ? err.message
+            : 'Gagal menyalakan kamera lokal.';
+      setCameraError(msg);
+    }
+  }, [cameraStatus]);
+
+  cameraControlRef.current = {
+    status: cameraStatus,
+    start: startCamera,
+    stop: stopCamera,
+  };
+
+  // Persistent camera loop
+  useEffect(() => {
+    if (cameraStatus !== 'ready') return;
+
+    let stopped = false;
+    let timerId: number;
+
+    const tick = () => {
+      if (stopped) return;
+      const cur = settingsRef.current;
+      const hasToggleGestureBinding = Object.values(cur.gestureBindings).includes('toggle_air_gesture');
+      const needHands = cur.airGestureEnabled || cur.pinchVolumeEnabled || hasToggleGestureBinding;
+      const intervalMs = needHands ? 72 : 200;
+
+      if (!isPausedRef.current && videoRef.current && visionRef.current) {
+        const sample = visionRef.current.detect(videoRef.current, needHands);
+        if (sample) {
+          setLatestSample(sample);
+          const now = Date.now();
+          const primaryFace = sample.faces[0] ?? null;
+
+          const gazeTarget = sample.handCenter
+            ? { x: sample.handCenter.x, y: sample.handCenter.y }
+            : primaryFace
+              ? { x: primaryFace.noseX, y: primaryFace.noseY }
+              : null;
+
+          if (gazeTarget) {
+            setLiveGaze({
+              x: Math.max(-1, Math.min(1, (0.5 - gazeTarget.x) * 2.2)),
+              y: Math.max(-1, Math.min(1, (gazeTarget.y - 0.45) * 2.0)),
+            });
+          }
+
+          if (sample.faceCount === 0) {
+            if (zeroFaceSinceRef.current === null) zeroFaceSinceRef.current = now;
+            if (now - zeroFaceSinceRef.current >= 3200) {
+              setIsAway(true);
+              if (cur.autoPauseOnAway && isAudioPlayingRef.current) {
+                if (inTauri && winMediaRef.current?.active) {
+                  controlWindowsMedia('pause');
+                  autoPausedByAwayRef.current = true;
+                }
+              }
+            }
+          } else {
+            zeroFaceSinceRef.current = null;
+            setIsAway(false);
+            if (autoPausedByAwayRef.current && cur.autoPauseOnAway) {
+              autoPausedByAwayRef.current = false;
+              if (inTauri && winMediaRef.current?.active) {
+                controlWindowsMedia('play');
+              }
+            }
+          }
+
+          if (cur.peekGuardEnabled && sample.faceCount >= 2 && now > peekDismissedUntilRef.current) {
+            if (multiFaceSinceRef.current === null) multiFaceSinceRef.current = now;
+            const secondFace = sample.faces[1];
+            if (primaryFace && secondFace) {
+              setPeekDirection(secondFace.noseX < primaryFace.noseX ? 1 : -1);
+            }
+            if (now - multiFaceSinceRef.current >= 420) {
+              setPeekCurtainOpen((alreadyOpen) => {
+                if (!alreadyOpen) {
+                  if (cur.soundEnabled) playPeekAlertChime();
+                  setPeekIsSimulation(false);
+                  setTodayLog((prev) => ({
+                    ...prev,
+                    peekAlertsTriggered: prev.peekAlertsTriggered + 1,
+                  }));
+                  appendLog('Peek Guard Aktif', `Terdeteksi ${sample.faceCount} wajah di depan layar`);
+                  platformAdapter.notify(
+                    'Gestry Peek Guard',
+                    'Terdeteksi wajah kedua di belakangmu!'
+                  );
+                }
+                return true;
+              });
+            }
+          } else {
+            multiFaceSinceRef.current = null;
+          }
+
+          if (needHands) {
+            const res = gestureRecognizerRef.current.update(
+              sample.handLandmarks,
+              now,
+              cur.gestureBindings,
+              {
+                primaryFace,
+                pinchVolumeEnabled: cur.pinchVolumeEnabled,
+              }
+            );
+            setHoldPreview(res.holdPreview);
+
+            if (res.pinchDragDeltaY !== null) {
+              applyVolume(volumePercentRef.current + res.pinchDragDeltaY * 145);
+            }
+
+            if (
+              res.triggered &&
+              (cur.airGestureEnabled || res.triggered.actionId === 'toggle_air_gesture')
+            ) {
+              runAction(res.triggered.actionId, res.triggered.gestureLabel, res.triggered.type);
+            }
+          } else {
+            setHoldPreview({ type: null, progress: 0 });
+          }
+        }
+      }
+
+      timerId = window.setTimeout(tick, intervalMs);
+    };
+
+    tick();
+    return () => {
+      stopped = true;
+      window.clearTimeout(timerId);
+    };
+  }, [appendLog, applyVolume, cameraStatus, inTauri, runAction]);
+
+  // 1-second heartbeat for Focus Timer & active duration
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (cameraStatus === 'ready' && !isPausedRef.current) {
+        setTodayLog((prev) => ({ ...prev, activeSeconds: prev.activeSeconds + 1 }));
+      }
+
+      if (focusActive) {
+        setFocusRemainingSec((prev) => {
+          if (prev <= 1) {
+            setFocusActive(false);
+            setFocusSessionActive(false);
+            if (settingsRef.current.soundEnabled) playFocusDone();
+            setTodayLog((log) => ({
+              ...log,
+              focusSessionsCompleted: log.focusSessionsCompleted + 1,
+            }));
+            appendLog('Timer Fokus Selesai', `${settingsRef.current.focusMinutes} menit tercapai`);
+            pushIslandEvent('TIMER FOKUS SELESAI!', 'good', 3600);
+            return settingsRef.current.focusMinutes * 60;
+          }
+          return prev - 1;
+        });
+      }
+    }, 1000);
+
+    return () => window.clearInterval(id);
+  }, [appendLog, cameraStatus, focusActive, pushIslandEvent]);
+
+  const companionState: CompanionState = (() => {
+    if (peekCurtainOpen) return 'peek_alert';
+    if (previewMood) return previewMood;
+    if (cameraStatus !== 'ready') return 'idle';
+    if (isPaused) return 'paused';
+    if (isAway) return 'away';
+    return 'active';
+  })();
+
+  useEffect(() => {
+    const labels: Record<CompanionState, string> = {
+      idle: 'Siap',
+      active: settings.peekGuardEnabled ? 'Peek Guard' : 'Aktif',
+      away: 'Pergi',
+      paused: 'Dijeda',
+      peek_alert: 'Ada Pengintip!',
+      gesture: 'Gestur',
+      focus_break: 'Istirahat',
+    };
+    platformAdapter.updateStatusBadge(companionState, labels[companionState]);
+  }, [companionState, settings.peekGuardEnabled]);
+
+  const handleSimulatePeek = () => {
+    setPeekIsSimulation(true);
+    setPeekDirection(1);
+    setPeekCurtainOpen(true);
+    if (settings.soundEnabled) playPeekAlertChime();
+    appendLog('Simulasi Peek Guard', 'Uji tirai privasi anti-intip');
+  };
+
+  const handleDismissPeek = () => {
+    setPeekCurtainOpen(false);
+    setPeekIsSimulation(false);
+    peekDismissedUntilRef.current = Date.now() + 4500;
+  };
+
+  const handleUpdateAiConfig = (aiConfig: AiConfig) => {
+    updateSettings({ aiConfig });
+  };
+
+  const activeGazeX = cameraStatus === 'ready' ? liveGaze.x : pointerGaze.x;
+  const activeGazeY = cameraStatus === 'ready' ? liveGaze.y : pointerGaze.y;
+
+  const handDetected =
+    cameraStatus === 'ready' && !isPaused && Boolean(latestSample?.handLandmarks);
+
+  const islandPayload: IslandStatePayload = {
+    companionState,
+    gazeX: activeGazeX,
+    gazeY: activeGazeY,
+    peekDirection,
+    calmMode: settings.calmEyesMode,
+    autoHideIsland: settings.autoHideIsland,
+    islandPosition: settings.islandPosition,
+    cameraActive: cameraStatus === 'ready',
+    isPaused,
+    handDetected,
+    islandEvent,
+    airGestureEnabled: settings.airGestureEnabled,
+    peekGuardEnabled: settings.peekGuardEnabled,
+    primaryRoutineName: settings.routines[0]?.name ?? '',
+    focusDistracted,
+    isAudioPlaying: effectiveAudioPlaying,
+    currentTrack,
+    trackProgressSec: effectiveTrackProgressSec,
+    focusActive,
+    focusSessionActive,
+    focusMinutes: settings.focusMinutes,
+    focusRemainingSec,
+    volumeOverlay,
+    lastGesture,
+    holdPreview,
+    shelfItems,
+    aiProvider: settings.aiConfig.provider,
+    hasAiKey: Boolean(settings.aiConfig.apiKey.trim()),
+    aiBusy,
+  };
+
+  const islandPayloadRef = useRef(islandPayload);
+  islandPayloadRef.current = islandPayload;
+
+  const islandActionHandlersRef = useRef<{
+    onToggleCamera: () => void;
+    onTogglePause: () => void;
+    onToggleAirGesture: () => void;
+    onTogglePeekGuard: () => void;
+    onRunPrimaryRoutine: () => void;
+    onToggleAudio: () => void;
+    onNextTrack: () => void;
+    onPrevTrack: () => void;
+    onToggleFocus: () => void;
+    onSaveFocusMinutes: (minutes: number) => void;
+    onResetFocus: () => void;
+    onEndFocus: () => void;
+    onRunAiPrompt: (prompt: string) => Promise<void>;
+    onOpenAiSettings: () => void;
+    onOpenRoutines: () => void;
+    onDropShelfData: (
+      title: string,
+      content: string,
+      kind: ShelfItem['kind'],
+      meta?: { filePath?: string; previewUrl?: string; sizeLabel?: string }
+    ) => void;
+    onRemoveShelfItem: (id: string) => void;
+  } | null>(null);
+
+  islandActionHandlersRef.current = {
+    onToggleCamera: () => (cameraStatus === 'ready' ? stopCamera() : startCamera()),
+    onTogglePause: () => setIsPaused((p) => !p),
+    onToggleAirGesture: () =>
+      updateSettings({ airGestureEnabled: !settings.airGestureEnabled }),
+    onTogglePeekGuard: () =>
+      updateSettings({ peekGuardEnabled: !settings.peekGuardEnabled }),
+    onRunPrimaryRoutine: () => handleRunRoutine(),
+    onToggleAudio: toggleAudio,
+    onNextTrack: () => cycleTrack(1),
+    onPrevTrack: () => cycleTrack(-1),
+    onToggleFocus: handleToggleFocus,
+    onSaveFocusMinutes: handleSaveFocusMinutes,
+    onResetFocus: handleResetFocus,
+    onEndFocus: handleEndFocus,
+    onRunAiPrompt: handleRunAiPrompt,
+    onOpenAiSettings: () => setActiveView('ai'),
+    onOpenRoutines: () => setActiveView('routines'),
+    onDropShelfData: handleDropShelfData,
+    onRemoveShelfItem: (id) =>
+      setShelfItems((prev) => prev.filter((i) => i.id !== id)),
+  };
+
+  // Sync live state to always-on-top Tauri Dynamic Island window
+  useEffect(() => {
+    if (!inTauri) return;
+    emitIslandState(islandPayloadRef.current);
+  });
+
+  useEffect(() => {
+    if (!inTauri) return;
+    let unlistenReady: (() => void) | undefined;
+    let unlistenAction: (() => void) | undefined;
+
+    listenIslandReady(() => {
+      emitIslandState(islandPayloadRef.current);
+    }).then((fn) => {
+      unlistenReady = fn;
+    });
+
+    listenIslandAction((action) => {
+      const h = islandActionHandlersRef.current;
+      if (!h) return;
+      switch (action.type) {
+        case 'toggle_camera':
+          h.onToggleCamera();
+          break;
+        case 'toggle_pause':
+          h.onTogglePause();
+          break;
+        case 'toggle_air_gesture':
+          h.onToggleAirGesture();
+          break;
+        case 'toggle_peek_guard':
+          h.onTogglePeekGuard();
+          break;
+        case 'run_primary_routine':
+          h.onRunPrimaryRoutine();
+          break;
+        case 'toggle_audio':
+          h.onToggleAudio();
+          break;
+        case 'next_track':
+          h.onNextTrack();
+          break;
+        case 'prev_track':
+          h.onPrevTrack();
+          break;
+        case 'toggle_focus':
+          h.onToggleFocus();
+          break;
+        case 'save_focus_minutes':
+          h.onSaveFocusMinutes(action.minutes);
+          break;
+        case 'reset_focus':
+          h.onResetFocus();
+          break;
+        case 'end_focus':
+          h.onEndFocus();
+          break;
+        case 'run_ai_prompt':
+          h.onRunAiPrompt(action.prompt);
+          break;
+        case 'open_ai_settings':
+          h.onOpenAiSettings();
+          break;
+        case 'open_routines_view':
+          h.onOpenRoutines();
+          break;
+        case 'drop_shelf':
+          h.onDropShelfData(action.title, action.content, action.kind, {
+            filePath: action.filePath,
+            previewUrl: action.previewUrl,
+            sizeLabel: action.sizeLabel,
+          });
+          break;
+        case 'remove_shelf':
+          h.onRemoveShelfItem(action.id);
+          break;
+      }
+    }).then((fn) => {
+      unlistenAction = fn;
+    });
+
+    return () => {
+      unlistenReady?.();
+      unlistenAction?.();
+    };
+  }, [inTauri]);
+
+  return (
+    <div
+      className={`${
+        inTauri ? 'h-screen overflow-hidden' : 'min-h-screen'
+      } flex flex-col bg-[#0B0B0A] text-[#F5F2EB]`}
+    >
+      <video
+        ref={videoRef}
+        playsInline
+        muted
+        aria-hidden="true"
+        className="fixed top-0 left-0 w-1 h-1 opacity-0 pointer-events-none -z-50"
+      />
+
+      <PeekGuardCurtain
+        open={peekCurtainOpen}
+        faceCount={latestSample?.faceCount ?? 2}
+        peekDirection={peekDirection}
+        isSimulation={peekIsSimulation}
+        onDismiss={handleDismissPeek}
+        onDisablePeekGuard={() => {
+          updateSettings({ peekGuardEnabled: false });
+          handleDismissPeek();
+        }}
+      />
+
+      {!inTauri && (
+        <DynamicIsland
+          companionState={companionState}
+          gazeX={activeGazeX}
+          gazeY={activeGazeY}
+          peekDirection={peekDirection}
+          calmMode={settings.calmEyesMode}
+          autoHideIsland={settings.autoHideIsland}
+          islandPosition={settings.islandPosition}
+          cameraActive={cameraStatus === 'ready'}
+          isPaused={isPaused}
+          handDetected={handDetected}
+          islandEvent={islandEvent}
+          airGestureEnabled={settings.airGestureEnabled}
+          peekGuardEnabled={settings.peekGuardEnabled}
+          primaryRoutineName={settings.routines[0]?.name ?? ''}
+          focusDistracted={focusDistracted}
+          isAudioPlaying={effectiveAudioPlaying}
+          currentTrack={currentTrack}
+          trackProgressSec={effectiveTrackProgressSec}
+          focusActive={focusActive}
+          focusSessionActive={focusSessionActive}
+          focusMinutes={settings.focusMinutes}
+          focusRemainingSec={focusRemainingSec}
+          volumeOverlay={volumeOverlay}
+          lastGesture={lastGesture}
+          holdPreview={holdPreview}
+          shelfItems={shelfItems}
+          aiProvider={settings.aiConfig.provider}
+          hasAiKey={Boolean(settings.aiConfig.apiKey.trim())}
+          aiBusy={aiBusy}
+          onToggleCamera={() => (cameraStatus === 'ready' ? stopCamera() : startCamera())}
+          onTogglePause={() => setIsPaused((p) => !p)}
+          onToggleAirGesture={() =>
+            updateSettings({ airGestureEnabled: !settings.airGestureEnabled })
+          }
+          onTogglePeekGuard={() =>
+            updateSettings({ peekGuardEnabled: !settings.peekGuardEnabled })
+          }
+          onRunPrimaryRoutine={() => handleRunRoutine()}
+          onOpenRoutines={() => setActiveView('routines')}
+          onToggleAudio={toggleAudio}
+          onNextTrack={() => cycleTrack(1)}
+          onPrevTrack={() => cycleTrack(-1)}
+          onToggleFocus={handleToggleFocus}
+          onSaveFocusMinutes={handleSaveFocusMinutes}
+          onResetFocus={handleResetFocus}
+          onEndFocus={handleEndFocus}
+          onRunAiPrompt={handleRunAiPrompt}
+          onOpenAiSettings={() => setActiveView('ai')}
+          onDropShelfData={handleDropShelfData}
+          onRemoveShelfItem={(id) => setShelfItems((prev) => prev.filter((i) => i.id !== id))}
+        />
+      )}
+
+      <div className={`flex-1 min-h-0 flex flex-col md:flex-row ${inTauri ? '' : 'pt-14'}`}>
+        {/* Left Navigation Sidebar */}
+        <aside
+          className={`md:w-[218px] shrink-0 bg-[#10100E] border-b md:border-b-0 md:border-r border-[#272723] flex flex-col justify-between p-4 gap-4 ${
+            !inTauri ? 'md:sticky md:top-14 md:h-[calc(100vh-3.5rem)]' : ''
+          }`}
+        >
+          <div className="space-y-5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <GestryLogoMark className="w-8 h-8 shrink-0" />
+                <div className="min-w-0">
+                  <span className="block text-base font-extrabold tracking-tight leading-none">
+                    GESTRY
+                  </span>
+                  <span className="font-mono-num text-[10px] text-[var(--ink-muted)]">
+                    {cameraStatus === 'ready' ? 'Kamera aktif' : 'Kamera siaga'}
+                  </span>
+                </div>
+              </div>
+
+              <span
+                aria-hidden="true"
+                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                  cameraStatus === 'ready' ? 'bg-[var(--good)]' : 'bg-[#5A5851]'
+                }`}
+              />
+            </div>
+
+            <nav
+              aria-label="Navigasi utama"
+              className="grid grid-cols-2 sm:grid-cols-5 md:grid-cols-1 gap-1.5"
+            >
+              {(
+                [
+                  { id: 'home', label: 'Ringkasan', Icon: GridIcon },
+                  { id: 'routines', label: 'Mode Aktivitas', Icon: SparkIcon },
+                  { id: 'gestures', label: 'Gestur', Icon: HandWaveIcon },
+                  { id: 'ai', label: 'Asisten AI', Icon: SparkIcon },
+                  { id: 'settings', label: 'Pengaturan', Icon: SlidersIcon },
+                ] as const
+              ).map(({ id, label, Icon }) => {
+                const active = activeView === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setActiveView(id)}
+                    aria-current={active ? 'page' : undefined}
+                    className={`flex items-center gap-2.5 min-h-[38px] px-3 py-2 rounded-[4px] text-xs font-bold cursor-pointer transition-colors border ${
+                      active
+                        ? 'bg-[#D4FF00] text-[#0B0B0A] border-[#F2EFE9]'
+                        : 'bg-transparent border-transparent text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[#191916]'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div className="space-y-2 pt-3 border-t border-[#272723]">
+            <button
+              type="button"
+              onClick={() => (cameraStatus === 'ready' ? stopCamera() : startCamera())}
+              className={`w-full inline-flex items-center justify-center gap-2 min-h-[38px] px-3 py-2 rounded-[4px] text-xs font-extrabold cursor-pointer ${
+                cameraStatus === 'ready'
+                  ? 'brutal-btn bg-[var(--surface)] text-[var(--ink)]'
+                  : 'brutal-btn-accent'
+              }`}
+            >
+              {cameraStatus === 'ready' ? (
+                <>
+                  <CameraOffIcon className="w-4 h-4" />
+                  <span>Matikan Kamera</span>
+                </>
+              ) : (
+                <>
+                  <CameraIcon className="w-4 h-4" />
+                  <span>Nyalakan Kamera</span>
+                </>
+              )}
+            </button>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => updateSettings({ soundEnabled: !settings.soundEnabled })}
+                aria-label={settings.soundEnabled ? 'Matikan efek suara' : 'Nyalakan efek suara'}
+                title={settings.soundEnabled ? 'Suara Aktif' : 'Suara Mati'}
+                className="brutal-btn inline-flex items-center justify-center min-w-[36px] min-h-[34px] rounded-[4px] bg-[var(--surface)] cursor-pointer shrink-0"
+              >
+                {settings.soundEnabled ? (
+                  <VolumeIcon className="w-4 h-4" />
+                ) : (
+                  <VolumeMuteIcon className="w-4 h-4 text-[var(--ink-muted)]" />
+                )}
+              </button>
+
+              {inTauri ? (
+                <button
+                  type="button"
+                  onClick={() => hideDashboardWindow()}
+                  title="Sembunyikan dashboard ke System Tray (Dynamic Island tetap aktif)"
+                  className="brutal-btn flex-1 min-h-[34px] px-2.5 py-1 rounded-[4px] bg-[var(--surface)] hover:bg-[#FF4D2E] hover:text-[#0B0B0A] text-[11px] font-bold cursor-pointer truncate"
+                >
+                  Sembunyikan ke Tray
+                </button>
+              ) : (
+                <span className="text-[11px] text-[var(--ink-muted)] font-mono-num truncate">
+                  Suara: {settings.soundEnabled ? 'ON' : 'OFF'}
+                </span>
+              )}
+            </div>
+          </div>
+        </aside>
+
+        {/* Right Scrollable Content Pane */}
+        <main
+          ref={mainPaneRef}
+          className="flex-1 min-w-0 overflow-y-auto px-5 sm:px-7 py-6"
+        >
+          <div className="max-w-4xl mx-auto">
+            {activeView === 'home' && (
+              <DailyHome
+                cameraStatus={cameraStatus}
+                loadingMessage={loadingMessage}
+                cameraError={cameraError}
+                showRawCamera={settings.showRawCamera}
+                mediaStream={mediaStream}
+                sample={latestSample}
+                companionState={companionState}
+                gazeX={activeGazeX}
+                gazeY={activeGazeY}
+                peekDirection={peekDirection}
+                calmMode={settings.calmEyesMode}
+                airGestureEnabled={settings.airGestureEnabled}
+                peekGuardEnabled={settings.peekGuardEnabled}
+                routines={settings.routines}
+                focusActive={focusActive}
+                focusSessionActive={focusSessionActive}
+                focusMinutes={settings.focusMinutes}
+                focusRemainingSec={focusRemainingSec}
+                isAudioPlaying={effectiveAudioPlaying}
+                aiBusy={aiBusy}
+                currentTrack={currentTrack}
+                trackProgressSec={effectiveTrackProgressSec}
+                volumePercent={volumePercent}
+                holdPreview={holdPreview}
+                onStartCamera={startCamera}
+                onToggleAirGesture={() =>
+                  updateSettings({ airGestureEnabled: !settings.airGestureEnabled })
+                }
+                onTogglePeekGuard={() =>
+                  updateSettings({ peekGuardEnabled: !settings.peekGuardEnabled })
+                }
+                onRunRoutine={handleRunRoutine}
+                onOpenRoutines={() => setActiveView('routines')}
+                onToggleFocus={handleToggleFocus}
+                onSaveFocusMinutes={handleSaveFocusMinutes}
+                onResetFocus={handleResetFocus}
+                onEndFocus={handleEndFocus}
+                onToggleRawCamera={() =>
+                  updateSettings({ showRawCamera: !settings.showRawCamera })
+                }
+                onToggleAudio={toggleAudio}
+                onNextTrack={() => cycleTrack(1)}
+                onPrevTrack={() => cycleTrack(-1)}
+                onVolumeChange={applyVolume}
+                onPointerGaze={(x, y) => setPointerGaze({ x, y })}
+              />
+            )}
+
+            {activeView === 'routines' && (
+              <RoutinesView
+                routines={settings.routines}
+                installedApps={installedApps}
+                onSaveRoutines={(routines) => updateSettings({ routines })}
+                onRunRoutine={handleRunRoutine}
+              />
+            )}
+
+            {activeView === 'gestures' && (
+              <GesturesView
+                bindings={settings.gestureBindings}
+                airGestureEnabled={settings.airGestureEnabled}
+                pinchVolumeEnabled={settings.pinchVolumeEnabled}
+                cameraActive={cameraStatus === 'ready'}
+                onUpdateBinding={(gesture, action) =>
+                  updateSettings({
+                    gestureBindings: { ...settings.gestureBindings, [gesture]: action },
+                  })
+                }
+                onResetBindings={() =>
+                  updateSettings({ gestureBindings: { ...DEFAULT_GESTURE_BINDINGS } })
+                }
+                onSimulateGesture={handleSimulateGesture}
+                onToggleAirGesture={() =>
+                  updateSettings({ airGestureEnabled: !settings.airGestureEnabled })
+                }
+                onTogglePinchVolume={() =>
+                  updateSettings({ pinchVolumeEnabled: !settings.pinchVolumeEnabled })
+                }
+                onStartCamera={startCamera}
+              />
+            )}
+
+            {activeView === 'ai' && (
+              <AiAssistantView
+                aiConfig={settings.aiConfig}
+                aiBusy={aiBusy}
+                lastAiResult={lastAiResult}
+                aiError={aiError}
+                onRunAiPrompt={handleRunAiPrompt}
+                onUpdateAiConfig={handleUpdateAiConfig}
+              />
+            )}
+
+            {activeView === 'settings' && (
+              <SettingsView
+                settings={settings}
+                todayLog={todayLog}
+                previewMood={previewMood}
+                onUpdateSettings={updateSettings}
+                onResetLogs={() => {
+                  clearAllLogs();
+                  setTodayLog(createEmptyDailyLog());
+                }}
+                onSimulatePeek={handleSimulatePeek}
+                onPreviewMood={setPreviewMood}
+                onTriggerIslandEvent={pushIslandEvent}
+              />
+            )}
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

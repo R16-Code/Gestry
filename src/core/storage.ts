@@ -1,0 +1,215 @@
+import { DAILY_ACTIONS, DEFAULT_GESTURE_BINDINGS } from './actions';
+import type {
+  DailyActionId,
+  DailyLog,
+  GestureType,
+  IslandPosition,
+  ShelfItem,
+  UserSettings,
+  WorkspaceRoutine,
+} from './types';
+
+const KEYS = {
+  settings: 'gestry.settings.v4',
+  logs: 'gestry.logs.v4',
+  shelf: 'gestry.shelf.v1',
+} as const;
+
+export const DEFAULT_ROUTINES: WorkspaceRoutine[] = [
+  {
+    id: 'mode-kerja',
+    name: 'Mode Kerja',
+    apps: [
+      { name: 'Chrome', target: 'chrome' },
+      { name: 'Spotify', target: 'spotify:' },
+    ],
+    startFocusMinutes: 25,
+    enablePeekGuard: false,
+    pinToQuickControls: true,
+  },
+];
+
+export const DEFAULT_DISTRACTION_KEYWORDS: string[] = [
+  'youtube',
+  'tiktok',
+  'instagram',
+  'netflix',
+  'facebook',
+  'twitter',
+  'x.com',
+  'reddit',
+  'shopee',
+  'tokopedia',
+];
+
+export const DEFAULT_SETTINGS: UserSettings = {
+  soundEnabled: true,
+  calmEyesMode: false,
+  autoHideIsland: true,
+  islandPosition: 'top_center',
+  airGestureEnabled: true,
+  pinchVolumeEnabled: true,
+  peekGuardEnabled: false,
+  autoPauseOnAway: true,
+  focusMinutes: 25,
+  focusWatchdogEnabled: true,
+  distractionKeywords: [...DEFAULT_DISTRACTION_KEYWORDS],
+  routines: DEFAULT_ROUTINES.map((r) => ({ ...r, apps: r.apps.map((a) => ({ ...a })) })),
+  showRawCamera: false,
+  gestureBindings: { ...DEFAULT_GESTURE_BINDINGS },
+  aiConfig: {
+    provider: 'gemini',
+    apiKey: '',
+    model: 'gemini-flash-latest',
+  },
+};
+
+export function getTodayKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function createEmptyDailyLog(dateKey = getTodayKey()): DailyLog {
+  return {
+    dateKey,
+    activeSeconds: 0,
+    gesturesTriggered: 0,
+    peekAlertsTriggered: 0,
+    focusSessionsCompleted: 0,
+    aiCommandsRun: 0,
+    recentActions: [],
+  };
+}
+
+export function loadSettings(): UserSettings {
+  try {
+    const raw = localStorage.getItem(KEYS.settings);
+    if (!raw) return DEFAULT_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<UserSettings>;
+    const rawBindings = {
+      ...DEFAULT_GESTURE_BINDINGS,
+      ...(parsed.gestureBindings ?? {}),
+    } as Record<GestureType, string>;
+
+    const sanitizedBindings = { ...DEFAULT_GESTURE_BINDINGS };
+    for (const gesture of Object.keys(sanitizedBindings) as GestureType[]) {
+      const candidate = rawBindings[gesture];
+      if (candidate === 'toggle_camera') {
+        sanitizedBindings[gesture] = 'turn_off_camera';
+      } else if (candidate === 'toggle_ringlight') {
+        sanitizedBindings[gesture] = 'none';
+      } else if (candidate && candidate in DAILY_ACTIONS) {
+        sanitizedBindings[gesture] = candidate as DailyActionId;
+      } else {
+        sanitizedBindings[gesture] = 'none';
+      }
+    }
+
+    const rawPos = parsed.islandPosition;
+    const islandPosition: IslandPosition =
+      rawPos === 'top_center' || rawPos === 'top_right' || rawPos === 'bottom_center'
+        ? rawPos
+        : DEFAULT_SETTINGS.islandPosition;
+
+    const mergedAi = {
+      ...DEFAULT_SETTINGS.aiConfig,
+      ...(parsed.aiConfig ?? {}),
+    };
+    if (
+      mergedAi.provider === 'gemini' &&
+      (mergedAi.model === 'gemini-4-karbon' ||
+        mergedAi.model === 'gemini-3.8-flash' ||
+        !mergedAi.model.trim())
+    ) {
+      mergedAi.model = 'gemini-flash-latest';
+    }
+
+    const routines = Array.isArray(parsed.routines)
+      ? parsed.routines.map((r) => ({
+          ...r,
+          pinToQuickControls:
+            typeof r.pinToQuickControls === 'boolean' ? r.pinToQuickControls : true,
+        }))
+      : DEFAULT_ROUTINES.map((r) => ({ ...r, apps: r.apps.map((a) => ({ ...a })) }));
+    const distractionKeywords =
+      Array.isArray(parsed.distractionKeywords) && parsed.distractionKeywords.length > 0
+        ? parsed.distractionKeywords
+        : [...DEFAULT_DISTRACTION_KEYWORDS];
+
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      islandPosition,
+      routines,
+      distractionKeywords,
+      gestureBindings: sanitizedBindings,
+      aiConfig: mergedAi,
+    };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export function saveSettings(settings: UserSettings): void {
+  try {
+    localStorage.setItem(KEYS.settings, JSON.stringify(settings));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadTodayLog(): DailyLog {
+  try {
+    const raw = localStorage.getItem(KEYS.logs);
+    if (!raw) return createEmptyDailyLog();
+    const all = JSON.parse(raw) as Record<string, DailyLog>;
+    const key = getTodayKey();
+    return all[key] ?? createEmptyDailyLog(key);
+  } catch {
+    return createEmptyDailyLog();
+  }
+}
+
+export function saveTodayLog(log: DailyLog): void {
+  try {
+    const raw = localStorage.getItem(KEYS.logs);
+    const all = raw ? (JSON.parse(raw) as Record<string, DailyLog>) : {};
+    all[log.dateKey] = log;
+    const keys = Object.keys(all).sort().slice(-14);
+    const trimmed: Record<string, DailyLog> = {};
+    for (const k of keys) trimmed[k] = all[k];
+    localStorage.setItem(KEYS.logs, JSON.stringify(trimmed));
+  } catch {
+    // Ignore
+  }
+}
+
+export function clearAllLogs(): void {
+  try {
+    localStorage.removeItem(KEYS.logs);
+  } catch {
+    // Ignore
+  }
+}
+
+export function loadShelf(): ShelfItem[] {
+  try {
+    const raw = localStorage.getItem(KEYS.shelf);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as ShelfItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveShelf(items: ShelfItem[]): void {
+  try {
+    localStorage.setItem(KEYS.shelf, JSON.stringify(items.slice(0, 12)));
+  } catch {
+    // Ignore
+  }
+}

@@ -1,0 +1,186 @@
+export type CompanionState =
+  | 'idle'
+  | 'active'
+  | 'away'
+  | 'paused'
+  | 'peek_alert'
+  | 'gesture'
+  | 'focus_break';
+
+export type IslandSlide = 'status' | 'music' | 'timer' | 'shelf' | 'ai';
+
+export type IslandPosition = 'top_center' | 'top_right' | 'bottom_center';
+
+export type IslandWindowMode = 'slim' | 'collapsed' | 'expanded';
+
+export interface IslandEvent {
+  id: string;
+  label: string;
+  tone: 'volt' | 'good' | 'danger' | 'warn';
+  timestamp: number;
+}
+
+export type GestureType =
+  | 'open_palm'
+  | 'swipe_right'
+  | 'swipe_left'
+  | 'one_finger'
+  | 'two_fingers'
+  | 'three_fingers'
+  | 'four_fingers';
+
+export type DailyActionId =
+  | 'none'
+  | 'toggle_media'
+  | 'next_track'
+  | 'prev_track'
+  | 'scroll_down'
+  | 'scroll_up'
+  | 'turn_off_camera'
+  | 'toggle_air_gesture'
+  | 'toggle_peek_guard'
+  | 'run_primary_routine'
+  | 'toggle_focus';
+
+export type AiProviderId = 'gemini' | 'groq' | 'openrouter' | 'openai';
+
+export interface AiConfig {
+  provider: AiProviderId;
+  apiKey: string;
+  model: string;
+}
+
+export type AiToolName =
+  | 'open_url'
+  | 'open_spotify'
+  | 'open_youtube'
+  | 'media_control'
+  | 'set_timer'
+  | 'toggle_peek_guard'
+  | 'launch_app'
+  | 'run_routine'
+  | 'save_shelf'
+  | 'scroll_page';
+
+export interface AiCommandStep {
+  tool: AiToolName;
+  label: string;
+  value?: string;
+  numberValue?: number;
+}
+
+export interface AiCommandResult {
+  source: 'ai' | 'offline';
+  reply: string;
+  steps: AiCommandStep[];
+  resolvedModel?: string;
+}
+
+export interface SpotifyTrack {
+  id: string;
+  title: string;
+  artist: string;
+  album: string;
+  sourceLabel?: string;
+  durationSec: number;
+}
+
+export interface Point2D {
+  x: number;
+  y: number;
+}
+
+export interface FaceBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  noseX: number;
+  noseY: number;
+  score: number;
+}
+
+export interface VisionSample {
+  faces: FaceBox[];
+  faceCount: number;
+  handLandmarks: Point2D[] | null;
+  handCenter: Point2D | null;
+  timestamp: number;
+}
+
+export interface GestureEvent {
+  type: GestureType;
+  gestureLabel: string;
+  actionId: DailyActionId;
+  actionLabel: string;
+  timestamp: number;
+}
+
+export interface GestureHoldPreview {
+  type: GestureType | null;
+  progress: number;
+}
+
+export interface ShelfItem {
+  id: string;
+  kind: 'text' | 'link' | 'file' | 'image';
+  title: string;
+  content: string;
+  filePath?: string;
+  previewUrl?: string;
+  sizeLabel?: string;
+  createdAt: number;
+}
+
+export interface WorkspaceRoutineApp {
+  name: string;
+  target: string;
+}
+
+export interface WorkspaceRoutine {
+  id: string;
+  name: string;
+  apps: WorkspaceRoutineApp[];
+  startFocusMinutes?: number;
+  enablePeekGuard?: boolean;
+  pinToQuickControls?: boolean;
+}
+
+export interface UserSettings {
+  soundEnabled: boolean;
+  calmEyesMode: boolean;
+  autoHideIsland: boolean;
+  islandPosition: IslandPosition;
+  airGestureEnabled: boolean;
+  pinchVolumeEnabled: boolean;
+  peekGuardEnabled: boolean;
+  autoPauseOnAway: boolean;
+  focusMinutes: number;
+  focusWatchdogEnabled: boolean;
+  distractionKeywords: string[];
+  routines: WorkspaceRoutine[];
+  showRawCamera: boolean;
+  gestureBindings: Record<GestureType, DailyActionId>;
+  aiConfig: AiConfig;
+}
+
+export interface ActionLogEntry {
+  id: string;
+  title: string;
+  detail: string;
+  timestamp: number;
+}
+
+export interface DailyLog {
+  dateKey: string;
+  activeSeconds: number;
+  gesturesTriggered: number;
+  peekAlertsTriggered: number;
+  focusSessionsCompleted: number;
+  aiCommandsRun: number;
+  recentActions: ActionLogEntry[];
+}
+
+export type AppView = 'home' | 'routines' | 'gestures' | 'ai' | 'settings';
+
+export type CameraStatus = 'off' | 'loading' | 'ready' | 'error';

@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+website/node_modules/
+video/node_modules/
+
+# Frontend & video build output
+dist/
+website/dist/
+video/out/
+
+# Tauri & Rust build artifacts
+src-tauri/target/
+src-tauri/gen/
+
+# Local environment & API keys
+.env
+.env.*
+!.env.example
+
+# Editor, TypeScript & OS cache
+*.tsbuildinfo
+*.log
+.DS_Store
+Thumbs.db
