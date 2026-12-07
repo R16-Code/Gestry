@@ -331,8 +331,8 @@ export function GestryEyes({
           {/* Bridge */}
           <rect x={36} y={13} width={12} height={3} rx={1} fill="#F5F2EB" />
           {/* Diagonal Acid Volt shine bars */}
-          <polygon points="14,11 21,11 15,24 12,24" fill="#D4FF00" opacity={0.9} />
-          <polygon points="54,11 61,11 55,24 52,24" fill="#D4FF00" opacity={0.9} />
+          <polygon points="14,11 21,11 15,24 12,24" fill="var(--accent)" opacity={0.9} />
+          <polygon points="54,11 61,11 55,24 52,24" fill="var(--accent)" opacity={0.9} />
         </g>
       );
     }
@@ -358,12 +358,12 @@ export function GestryEyes({
         <g
           style={{
             ...gazeTransformStyle,
-            filter: 'drop-shadow(0 0 3px rgba(212, 255, 0, 0.5))',
+            filter: 'drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.5))',
           }}
         >
           <g transform={`translate(0, ${bounce})`}>
-            {renderSolidBlock(13, 5, 23, 26, 6, '#D4FF00', { glint: true, doubleGlint: true })}
-            {renderSolidBlock(48, 5, 23, 26, 6, '#D4FF00', { glint: true, doubleGlint: true })}
+            {renderSolidBlock(13, 5, 23, 26, 6, 'var(--accent)', { glint: true, doubleGlint: true })}
+            {renderSolidBlock(48, 5, 23, 26, 6, 'var(--accent)', { glint: true, doubleGlint: true })}
           </g>
         </g>
       );
@@ -374,18 +374,18 @@ export function GestryEyes({
       const bounce = animTick % 2 === 1 ? -2 : 0;
       const boltPulse = animTick % 2 === 0 ? 1 : 0.72;
       return (
-        <g style={{ filter: 'drop-shadow(0 0 3px rgba(212, 255, 0, 0.5))' }}>
+        <g style={{ filter: 'drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.5))' }}>
           <g transform={`translate(0, ${bounce})`}>
             <path
               d="M 11 23 Q 21 8 31 23"
-              stroke="#D4FF00"
+              stroke="var(--accent)"
               strokeWidth={4.5}
               strokeLinecap="round"
               fill="none"
             />
             <path
               d="M 53 23 Q 63 8 73 23"
-              stroke="#D4FF00"
+              stroke="var(--accent)"
               strokeWidth={4.5}
               strokeLinecap="round"
               fill="none"
@@ -450,9 +450,9 @@ export function GestryEyes({
           />
           {/* Animated TWS / Bluetooth sound wave arcs */}
           <path d="M 9 11 Q 4 18 9 25" stroke="#39FF88" strokeWidth={2.2} strokeLinecap="round" fill="none" opacity={wave1} />
-          <path d="M 4 8 Q -2 18 4 28" stroke="#D4FF00" strokeWidth={2} strokeLinecap="round" fill="none" opacity={wave2} />
+          <path d="M 4 8 Q -2 18 4 28" stroke="var(--accent)" strokeWidth={2} strokeLinecap="round" fill="none" opacity={wave2} />
           <path d="M 75 11 Q 80 18 75 25" stroke="#39FF88" strokeWidth={2.2} strokeLinecap="round" fill="none" opacity={wave1} />
-          <path d="M 80 8 Q 86 18 80 28" stroke="#D4FF00" strokeWidth={2} strokeLinecap="round" fill="none" opacity={wave2} />
+          <path d="M 80 8 Q 86 18 80 28" stroke="var(--accent)" strokeWidth={2} strokeLinecap="round" fill="none" opacity={wave2} />
         </g>
       );
     }
@@ -465,7 +465,7 @@ export function GestryEyes({
           {renderSolidBlock(14, 11, 21, 19, 5, '#39FF88', { glint: true, doubleGlint: true })}
           {renderSolidBlock(49, 11, 21, 19, 5, '#39FF88', { glint: true, doubleGlint: true })}
           {/* Top-center mini Wi-Fi signal arcs */}
-          <path d="M 35 7 Q 42 2 49 7" stroke="#D4FF00" strokeWidth={2.3} strokeLinecap="round" fill="none" opacity={pulseInner} />
+          <path d="M 35 7 Q 42 2 49 7" stroke="var(--accent)" strokeWidth={2.3} strokeLinecap="round" fill="none" opacity={pulseInner} />
           <path d="M 31 3 Q 42 -4 53 3" stroke="#39FF88" strokeWidth={2} strokeLinecap="round" fill="none" opacity={pulseOuter} />
         </g>
       );
@@ -489,11 +489,11 @@ export function GestryEyes({
     if (eventReaction === 'volume') {
       const barH = animTick % 2 === 0 ? 14 : 9;
       return (
-        <g style={{ filter: 'drop-shadow(0 0 2.5px rgba(212, 255, 0, 0.45))' }}>
-          {renderSolidBlock(14, 10, 21, 16, 4.5, '#D4FF00', { glint: true })}
-          {renderSolidBlock(49, 10, 21, 16, 4.5, '#D4FF00', { glint: true })}
-          <rect x={4} y={26 - barH} width={3.5} height={barH} rx={1.5} fill="#D4FF00" />
-          <rect x={76.5} y={26 - barH} width={3.5} height={barH} rx={1.5} fill="#D4FF00" />
+        <g style={{ filter: 'drop-shadow(0 0 2.5px rgba(var(--accent-rgb), 0.45))' }}>
+          {renderSolidBlock(14, 10, 21, 16, 4.5, 'var(--accent)', { glint: true })}
+          {renderSolidBlock(49, 10, 21, 16, 4.5, 'var(--accent)', { glint: true })}
+          <rect x={4} y={26 - barH} width={3.5} height={barH} rx={1.5} fill="var(--accent)" />
+          <rect x={76.5} y={26 - barH} width={3.5} height={barH} rx={1.5} fill="var(--accent)" />
         </g>
       );
     }
@@ -502,10 +502,10 @@ export function GestryEyes({
       const bounce = animTick % 2 === 1 ? -2.5 : 0;
       const leftSparkle = animTick % 2 === 0;
       return (
-        <g style={{ filter: 'drop-shadow(0 0 3px rgba(212, 255, 0, 0.55))' }}>
+        <g style={{ filter: 'drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.55))' }}>
           <g transform={`translate(0, ${bounce})`}>
-            {renderSolidBlock(14, 7, 22, 21, 5.5, '#D4FF00', { glint: true, doubleGlint: true })}
-            {renderSolidBlock(48, 7, 22, 21, 5.5, '#D4FF00', { glint: true, doubleGlint: true })}
+            {renderSolidBlock(14, 7, 22, 21, 5.5, 'var(--accent)', { glint: true, doubleGlint: true })}
+            {renderSolidBlock(48, 7, 22, 21, 5.5, 'var(--accent)', { glint: true, doubleGlint: true })}
           </g>
           <polygon
             points={leftSparkle ? '6,6 9,11 6,16 3,11' : '78,6 81,11 78,16 75,11'}
@@ -524,11 +524,11 @@ export function GestryEyes({
 
     if (activeQuirk === 'wink') {
       return (
-        <g style={{ filter: 'drop-shadow(0 0 2.5px rgba(212, 255, 0, 0.45))' }}>
-          {renderSolidBlock(14, 8, 22, 20, 5, '#D4FF00', { glint: true })}
+        <g style={{ filter: 'drop-shadow(0 0 2.5px rgba(var(--accent-rgb), 0.45))' }}>
+          {renderSolidBlock(14, 8, 22, 20, 5, 'var(--accent)', { glint: true })}
           <path
             d="M 67 10 L 50 18 L 67 26"
-            stroke="#D4FF00"
+            stroke="var(--accent)"
             strokeWidth={4.5}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -550,7 +550,7 @@ export function GestryEyes({
           {renderSolidBlock(49, 13, 21, 13, 4, '#F5F2EB', { glint: true })}
           <path
             d="M 12 3 Q 24 0 36 4"
-            stroke="#D4FF00"
+            stroke="var(--accent)"
             strokeWidth={2.2}
             strokeLinecap="round"
             fill="none"
@@ -568,7 +568,7 @@ export function GestryEyes({
           <path
             d="M 70 6 H 79 L 70 14 H 79"
             transform={`translate(0, ${zFloat})`}
-            stroke="#D4FF00"
+            stroke="var(--accent)"
             strokeWidth={2.2}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -581,18 +581,18 @@ export function GestryEyes({
     if (mood === 'gesture' || activeQuirk === 'happy') {
       const bounce = animTick % 2 === 1 ? -2 : 0;
       return (
-        <g style={{ filter: 'drop-shadow(0 0 2.5px rgba(212, 255, 0, 0.45))' }}>
+        <g style={{ filter: 'drop-shadow(0 0 2.5px rgba(var(--accent-rgb), 0.45))' }}>
           <g transform={`translate(0, ${bounce})`}>
             <path
               d="M 14 24 Q 25 8 36 24"
-              stroke="#D4FF00"
+              stroke="var(--accent)"
               strokeWidth={4.5}
               strokeLinecap="round"
               fill="none"
             />
             <path
               d="M 48 24 Q 59 8 70 24"
-              stroke="#D4FF00"
+              stroke="var(--accent)"
               strokeWidth={4.5}
               strokeLinecap="round"
               fill="none"
@@ -651,7 +651,7 @@ export function GestryEyes({
               cx={cx}
               cy={32}
               r={1.8}
-              fill={i === activeDot ? '#D4FF00' : '#4E4D45'}
+              fill={i === activeDot ? 'var(--accent)' : '#4E4D45'}
             />
           ))}
         </g>
@@ -663,11 +663,11 @@ export function GestryEyes({
         <g
           style={{
             ...gazeTransformStyle,
-            filter: 'drop-shadow(0 0 3px rgba(212, 255, 0, 0.5))',
+            filter: 'drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.5))',
           }}
         >
-          {renderSolidBlock(13, 13, 24, 10, 3, '#D4FF00', { glint: true })}
-          {renderSolidBlock(47, 13, 24, 10, 3, '#D4FF00', { glint: true })}
+          {renderSolidBlock(13, 13, 24, 10, 3, 'var(--accent)', { glint: true })}
+          {renderSolidBlock(47, 13, 24, 10, 3, 'var(--accent)', { glint: true })}
         </g>
       );
     }
@@ -782,7 +782,7 @@ export function GestryEyes({
       aria-label={interactive ? 'Mata Gestry interaktif, klik untuk mengedip' : undefined}
       aria-hidden={interactive ? undefined : true}
       className={`shrink-0 select-none overflow-visible ${
-        interactive ? 'cursor-pointer focus-visible:outline-2 focus-visible:outline-[#D4FF00]' : ''
+        interactive ? 'cursor-pointer focus-visible:outline-2 focus-visible:outline-[var(--accent)]' : ''
       }`}
     >
       {renderBody()}

@@ -262,12 +262,12 @@ export function GestryLogoMark(props: IconProps) {
       {/* Hard Neo-Brutalist offset shadow */}
       <rect x="4" y="4" width="30" height="30" fill="#000000" />
       {/* Acid Volt body + chalk border */}
-      <rect x="1.5" y="1.5" width="30" height="30" fill="#D4FF00" stroke="#F2EFE9" strokeWidth="2.2" />
+      <rect x="1.5" y="1.5" width="30" height="30" fill="var(--accent)" stroke="#F2EFE9" strokeWidth="2.2" />
       {/* Dark centered visor */}
       <rect x="6" y="8.5" width="21" height="16" fill="#0B0B0A" />
       {/* Dual glowing rectangular eyes */}
-      <rect x="9" y="13" width="5.5" height="7" fill="#D4FF00" />
-      <rect x="18.5" y="13" width="5.5" height="7" fill="#D4FF00" />
+      <rect x="9" y="13" width="5.5" height="7" fill="var(--accent)" />
+      <rect x="18.5" y="13" width="5.5" height="7" fill="var(--accent)" />
       {/* White eye glints */}
       <circle cx="10.8" cy="14.9" r="1" fill="#FFFFFF" />
       <circle cx="20.3" cy="14.9" r="1" fill="#FFFFFF" />

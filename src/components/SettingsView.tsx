@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react';
-import type { CompanionState, DailyLog, IslandEvent, UserSettings } from '../core/types';
+import type {
+  AccentThemeId,
+  CompanionState,
+  DailyLog,
+  HoverSensitivity,
+  IslandEvent,
+  MonitorInfo,
+  UserSettings,
+} from '../core/types';
+import { APP_VERSION, type UpdateCheckResult } from '../core/updater';
 import {
   getWindowsAutostart,
   isTauriRuntime,
@@ -11,13 +20,33 @@ interface SettingsViewProps {
   settings: UserSettings;
   todayLog: DailyLog;
   previewMood: CompanionState | null;
+  monitors?: MonitorInfo[];
+  updateInfo?: UpdateCheckResult | null;
+  checkingUpdate?: boolean;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
   onResetLogs: () => void;
   onSimulatePeek: () => void;
   onPreviewMood: (mood: CompanionState | null) => void;
   onTriggerIslandEvent: (label: string, tone: IslandEvent['tone'], durationMs?: number) => void;
+  onRefreshMonitors?: () => void;
+  onCheckUpdate?: () => void;
+  onOpenDownloadUrl?: (url: string) => void;
   onOpenOnboarding?: () => void;
 }
+
+const ACCENT_THEMES: { id: AccentThemeId; label: string; color: string }[] = [
+  { id: 'lime', label: 'Acid Lime', color: '#D4FF00' },
+  { id: 'cyan', label: 'Electric Cyan', color: '#00E5FF' },
+  { id: 'amber', label: 'Solar Amber', color: '#FFB800' },
+  { id: 'rose', label: 'Neon Coral', color: '#FF4D79' },
+  { id: 'white', label: 'Pure Mono', color: '#F5F2EB' },
+];
+
+const HOVER_SENSITIVITIES: { id: HoverSensitivity; label: string }[] = [
+  { id: 'fast', label: 'Cepat' },
+  { id: 'normal', label: 'Normal' },
+  { id: 'relaxed', label: 'Santai' },
+];
 
 function formatDuration(totalSec: number): string {
   if (totalSec < 60) return `${totalSec} detik`;
@@ -31,11 +60,17 @@ export function SettingsView({
   settings,
   todayLog,
   previewMood,
+  monitors = [],
+  updateInfo = null,
+  checkingUpdate = false,
   onUpdateSettings,
   onResetLogs,
   onSimulatePeek,
   onPreviewMood,
   onTriggerIslandEvent,
+  onRefreshMonitors,
+  onCheckUpdate,
+  onOpenDownloadUrl,
   onOpenOnboarding,
 }: SettingsViewProps) {
   const inTauri = isTauriRuntime();
@@ -100,7 +135,7 @@ export function SettingsView({
                 step={5}
                 value={settings.focusMinutes}
                 onChange={(e) => onUpdateSettings({ focusMinutes: Number(e.target.value) })}
-                className="w-full accent-[#D4FF00] cursor-pointer"
+                className="w-full accent-[var(--accent)] cursor-pointer"
               />
             </label>
 
@@ -144,6 +179,22 @@ export function SettingsView({
               {inTauri && (
                 <div className="py-3 flex items-center justify-between gap-3">
                   <div>
+                    <p className="font-semibold">Sembunyikan saat Fullscreen</p>
+                    <p className="text-[var(--ink-muted)] mt-0.5">
+                      Otomatis sembunyi saat menonton film, presentasi, atau bermain game
+                    </p>
+                  </div>
+                  <ToggleSwitch
+                    checked={settings.hideOnFullscreen}
+                    onChange={(checked) => onUpdateSettings({ hideOnFullscreen: checked })}
+                    ariaLabel="Sembunyikan Dynamic Island saat layar penuh"
+                  />
+                </div>
+              )}
+
+              {inTauri && (
+                <div className="py-3 flex items-center justify-between gap-3">
+                  <div>
                     <p className="font-semibold">Jalankan saat Windows menyala</p>
                     <p className="text-[var(--ink-muted)] mt-0.5">Buka Gestry otomatis di System Tray saat boot</p>
                   </div>
@@ -159,35 +210,141 @@ export function SettingsView({
             </div>
           </div>
 
-          <div className="pt-3 border-t border-[#22221E] space-y-2">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-semibold">Posisi Dynamic Island</span>
-              <span className="font-mono-num text-[10px] text-[var(--ink-muted)]">Alt+G sembunyikan</span>
+          <div className="pt-3 border-t border-[#22221E] space-y-3.5">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold">Posisi Dynamic Island</span>
+                <span className="font-mono-num text-[10px] text-[var(--ink-muted)]">Alt+G sembunyikan</span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'top_center', label: 'Tengah Atas' },
+                    { id: 'top_right', label: 'Kanan Atas' },
+                    { id: 'bottom_center', label: 'Bawah Layar' },
+                  ] as const
+                ).map((pos) => {
+                  const selected = settings.islandPosition === pos.id;
+                  return (
+                    <button
+                      key={pos.id}
+                      type="button"
+                      onClick={() => onUpdateSettings({ islandPosition: pos.id })}
+                      className={`min-h-[32px] px-2 py-1 rounded-[6px] border text-[11px] font-bold cursor-pointer transition-colors ${
+                        selected
+                          ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
+                          : 'bg-[#0B0B0A] border-[#2E2E29] hover:border-[#4A4940] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {pos.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: 'top_center', label: 'Tengah Atas' },
-                  { id: 'top_right', label: 'Kanan Atas' },
-                  { id: 'bottom_center', label: 'Bawah Layar' },
-                ] as const
-              ).map((pos) => {
-                const selected = settings.islandPosition === pos.id;
-                return (
+
+            {inTauri && monitors.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold">Monitor Dynamic Island</span>
+                  {onRefreshMonitors && (
+                    <button
+                      type="button"
+                      onClick={onRefreshMonitors}
+                      className="font-mono-num text-[10px] font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                    >
+                      Segarkan
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
                   <button
-                    key={pos.id}
                     type="button"
-                    onClick={() => onUpdateSettings({ islandPosition: pos.id })}
-                    className={`min-h-[32px] px-2 py-1 rounded-[6px] border text-[11px] font-bold cursor-pointer transition-colors ${
-                      selected
-                        ? 'bg-[var(--accent)] text-[#0B0B0A] border-[var(--accent)]'
+                    onClick={() => onUpdateSettings({ islandMonitorIndex: null })}
+                    className={`min-h-[30px] px-2.5 py-1 rounded-[6px] border text-[11px] font-bold cursor-pointer transition-colors ${
+                      settings.islandMonitorIndex === null
+                        ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
                         : 'bg-[#0B0B0A] border-[#2E2E29] hover:border-[#4A4940] text-[var(--ink-muted)] hover:text-[var(--ink)]'
                     }`}
                   >
-                    {pos.label}
+                    Utama (Otomatis)
                   </button>
-                );
-              })}
+                  {monitors.map((m) => {
+                    const selected = settings.islandMonitorIndex === m.index;
+                    return (
+                      <button
+                        key={m.index}
+                        type="button"
+                        onClick={() => onUpdateSettings({ islandMonitorIndex: m.index })}
+                        className={`min-h-[30px] px-2.5 py-1 rounded-[6px] border font-mono-num text-[10px] font-bold cursor-pointer transition-colors ${
+                          selected
+                            ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
+                            : 'bg-[#0B0B0A] border-[#2E2E29] hover:border-[#4A4940] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        Layar {m.index + 1} · {m.width}×{m.height}
+                        {m.isPrimary ? ' ★' : ''}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="font-semibold">Sensitivitas Hover Island</span>
+                <span className="font-mono-num text-[10px] text-[var(--ink-muted)]">
+                  Saat mode Auto-Peek
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {HOVER_SENSITIVITIES.map((item) => {
+                  const selected = settings.hoverSensitivity === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onUpdateSettings({ hoverSensitivity: item.id })}
+                      className={`min-h-[30px] px-2 py-1 rounded-[6px] border text-[11px] font-bold cursor-pointer transition-colors ${
+                        selected
+                          ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
+                          : 'bg-[#0B0B0A] border-[#2E2E29] hover:border-[#4A4940] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <span className="block text-xs font-semibold">Tema Aksen Warna</span>
+              <div className="flex flex-wrap gap-1.5">
+                {ACCENT_THEMES.map((theme) => {
+                  const selected = settings.accentTheme === theme.id;
+                  return (
+                    <button
+                      key={theme.id}
+                      type="button"
+                      onClick={() => onUpdateSettings({ accentTheme: theme.id })}
+                      className={`inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 rounded-[6px] border text-[11px] font-bold cursor-pointer transition-colors ${
+                        selected
+                          ? 'border-[var(--accent)] bg-[#1A1A16] text-[var(--ink)]'
+                          : 'border-[#2E2E29] bg-[#0B0B0A] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[#4A4940]'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="w-2.5 h-2.5 rounded-full border border-black/40 shrink-0"
+                        style={{ backgroundColor: theme.color }}
+                      />
+                      <span>{theme.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </section>
@@ -389,7 +546,7 @@ export function SettingsView({
                     onClick={() => onPreviewMood(item.id)}
                     className={`min-h-[30px] px-2.5 py-1 rounded-[6px] text-xs font-bold cursor-pointer border transition-colors ${
                       selected
-                        ? 'bg-[var(--accent)] text-[#0B0B0A] border-[var(--accent)]'
+                        ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
                         : 'bg-[#0B0B0A] border-[#2E2E29] hover:border-[#4A4940] text-[var(--ink)]'
                     }`}
                   >
@@ -403,7 +560,7 @@ export function SettingsView({
               <button
                 type="button"
                 onClick={() => onTriggerIslandEvent('CHARGER TERSAMBUNG · 85%', 'good', 3200)}
-                className="min-h-[30px] px-2.5 py-1 rounded-[6px] border border-[#2E2E29] hover:border-[var(--accent)] bg-[#0B0B0A] text-[11px] font-semibold text-[#D4FF00] cursor-pointer"
+                className="min-h-[30px] px-2.5 py-1 rounded-[6px] border border-[#2E2E29] hover:border-[var(--accent)] bg-[#0B0B0A] text-[11px] font-semibold text-[var(--accent)] cursor-pointer"
               >
                 Uji Charger
               </button>
@@ -445,13 +602,97 @@ export function SettingsView({
               <button
                 type="button"
                 onClick={() => onTriggerIslandEvent('MENDETEKSI GESTUR...', 'volt', 2600)}
-                className="min-h-[30px] px-2.5 py-1 rounded-[6px] border border-[#2E2E29] hover:border-[var(--accent)] bg-[#0B0B0A] text-[11px] font-semibold text-[#D4FF00] cursor-pointer"
+                className="min-h-[30px] px-2.5 py-1 rounded-[6px] border border-[#2E2E29] hover:border-[var(--accent)] bg-[#0B0B0A] text-[11px] font-semibold text-[var(--accent)] cursor-pointer"
               >
                 Uji Deteksi Tangan
               </button>
             </div>
           </div>
         </details>
+      </section>
+
+      {/* Section 4: Versi & Pembaruan (GitHub Releases) */}
+      <section className="brutal-panel p-5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-bold">Versi &amp; Pembaruan</h2>
+              <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 rounded-[4px] border border-[#2E2E29] bg-[#0B0B0A] text-[var(--accent)]">
+                v{APP_VERSION}
+              </span>
+            </div>
+            <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+              Cek rilis minor dan major terbaru langsung dari GitHub Releases Gestry.
+            </p>
+          </div>
+
+          {onCheckUpdate && (
+            <button
+              type="button"
+              disabled={checkingUpdate}
+              onClick={onCheckUpdate}
+              className="brutal-btn min-h-[34px] px-3.5 py-1.5 rounded-[6px] text-xs font-semibold cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              {checkingUpdate ? 'Memeriksa...' : 'Cek Pembaruan'}
+            </button>
+          )}
+        </div>
+
+        {updateInfo && (
+          <div
+            className={`rounded-[8px] border p-3.5 text-xs space-y-2 ${
+              updateInfo.status === 'update_available'
+                ? 'border-[var(--accent)] bg-[#141410]'
+                : updateInfo.status === 'error'
+                  ? 'border-[#2E2E29] bg-[#0B0B0A]'
+                  : 'border-[var(--good)]/40 bg-[var(--good-soft)]/40'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span
+                className={`font-semibold ${
+                  updateInfo.status === 'update_available'
+                    ? 'text-[var(--accent)]'
+                    : updateInfo.status === 'up_to_date'
+                      ? 'text-[var(--good)]'
+                      : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                {updateInfo.status === 'update_available'
+                  ? `Pembaruan tersedia: v${updateInfo.latestVersion} (${updateInfo.releaseName})`
+                  : updateInfo.status === 'up_to_date'
+                    ? `Sudah menggunakan versi terbaru (v${updateInfo.latestVersion ?? APP_VERSION})`
+                    : updateInfo.errorMessage ?? 'Gagal memeriksa pembaruan'}
+              </span>
+              <span className="font-mono-num text-[10px] text-[var(--ink-muted)]">
+                Dicek {new Date(updateInfo.checkedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            </div>
+
+            {updateInfo.status === 'update_available' && (
+              <div className="space-y-2.5 pt-1">
+                {updateInfo.releaseNotes && (
+                  <p className="text-[11px] text-[var(--ink-muted)] whitespace-pre-line line-clamp-3">
+                    {updateInfo.releaseNotes}
+                  </p>
+                )}
+                {onOpenDownloadUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenDownloadUrl(
+                        updateInfo.downloadUrl ?? updateInfo.releaseUrl ?? 'https://github.com/R16-Code/Gestry/releases/latest'
+                      )
+                    }
+                    className="brutal-btn-accent min-h-[32px] px-3.5 py-1 rounded-[6px] text-xs font-extrabold cursor-pointer"
+                  >
+                    Unduh Installer v{updateInfo.latestVersion}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </section>
     </div>
   );

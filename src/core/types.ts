@@ -13,6 +13,25 @@ export type IslandPosition = 'top_center' | 'top_right' | 'bottom_center';
 
 export type IslandWindowMode = 'slim' | 'collapsed' | 'hover' | 'expanded';
 
+export type AccentThemeId = 'lime' | 'cyan' | 'amber' | 'rose' | 'white';
+
+export type HoverSensitivity = 'fast' | 'normal' | 'relaxed';
+
+export interface MonitorInfo {
+  index: number;
+  name: string;
+  width: number;
+  height: number;
+  isPrimary: boolean;
+}
+
+export interface ClipboardEntry {
+  id: string;
+  text: string;
+  pinned: boolean;
+  createdAt: number;
+}
+
 export interface SystemStatusSummary {
   batteryPercent: number | null;
   isCharging: boolean;
@@ -183,7 +202,11 @@ export interface UserSettings {
   soundEnabled: boolean;
   calmEyesMode: boolean;
   autoHideIsland: boolean;
+  hideOnFullscreen: boolean;
   islandPosition: IslandPosition;
+  islandMonitorIndex: number | null;
+  accentTheme: AccentThemeId;
+  hoverSensitivity: HoverSensitivity;
   airGestureEnabled: boolean;
   pinchVolumeEnabled: boolean;
   peekGuardEnabled: boolean;
@@ -244,4 +267,6 @@ export interface ToolsWorkspaceState {
   snippets: QuickSnippet[];
   recentColors: string[];
   reminders: ClockReminder[];
+  clipboardHistory: ClipboardEntry[];
+  clipboardPaused: boolean;
 }

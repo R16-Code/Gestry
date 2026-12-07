@@ -9,6 +9,7 @@ import type {
   CompanionState,
   GestureEvent,
   GestureHoldPreview,
+  HoverSensitivity,
   IslandEvent,
   IslandPosition,
   IslandWindowMode,
@@ -34,7 +35,7 @@ import {
 } from './Icons';
 
 type DrawerTab = 'main' | 'timer' | 'ai' | 'shelf' | 'tools';
-type MiniToolTab = 'notes' | 'snippets' | 'color' | 'awake';
+type MiniToolTab = 'notes' | 'clipboard' | 'snippets' | 'color' | 'awake';
 
 const DRAWER_TABS: { id: DrawerTab; label: string }[] = [
   { id: 'main', label: 'Utama' },
@@ -61,6 +62,7 @@ interface DynamicIslandProps {
   calmMode: boolean;
   autoHideIsland?: boolean;
   islandPosition?: IslandPosition;
+  hoverSensitivity?: HoverSensitivity;
   inStandaloneWindow?: boolean;
   cameraActive: boolean;
   isPaused: boolean;
@@ -121,6 +123,9 @@ interface DynamicIslandProps {
   onUpdateToolsState?: (next: ToolsWorkspaceState) => void;
   onToggleKeepAwake?: () => void;
   onToggleMute?: () => void;
+  onSetVolume?: (percent: number) => void;
+  onCaptureScreenshot?: () => void;
+  onWriteClipboard?: (text: string) => void;
   onPickScreenColor?: () => Promise<string | null>;
   onNotifyIsland?: (label: string, tone?: IslandEvent['tone']) => void;
   onExpandedChange?: (expanded: boolean) => void;
@@ -149,6 +154,7 @@ export function DynamicIsland({
   calmMode,
   autoHideIsland = false,
   islandPosition = 'top_center',
+  hoverSensitivity = 'normal',
   inStandaloneWindow = false,
   cameraActive,
   isPaused,
@@ -204,6 +210,9 @@ export function DynamicIsland({
   onUpdateToolsState,
   onToggleKeepAwake,
   onToggleMute,
+  onSetVolume,
+  onCaptureScreenshot,
+  onWriteClipboard,
   onPickScreenColor,
   onNotifyIsland,
   onExpandedChange,
@@ -220,6 +229,7 @@ export function DynamicIsland({
   const [copiedAiId, setCopiedAiId] = useState<string | null>(null);
   const [miniTool, setMiniTool] = useState<MiniToolTab>('notes');
   const [miniCheckDraft, setMiniCheckDraft] = useState('');
+  const [miniClipSearch, setMiniClipSearch] = useState('');
   const [miniSnipLabel, setMiniSnipLabel] = useState('');
   const [miniSnipContent, setMiniSnipContent] = useState('');
   const [miniRemTime, setMiniRemTime] = useState(() => {
@@ -232,6 +242,7 @@ export function DynamicIsland({
   const [islandHovered, setIslandHovered] = useState(false);
   const [hoverGrace, setHoverGrace] = useState(false);
   const hoverGraceTimerRef = useRef<number | null>(null);
+  const hoverEnterTimerRef = useRef<number | null>(null);
   const [islandPointerGaze, setIslandPointerGaze] = useState({ x: 0, y: 0 });
   const [nowClock, setNowClock] = useState(() => {
     const d = new Date();
@@ -276,6 +287,9 @@ export function DynamicIsland({
     return () => {
       if (hoverGraceTimerRef.current !== null) {
         window.clearTimeout(hoverGraceTimerRef.current);
+      }
+      if (hoverEnterTimerRef.current !== null) {
+        window.clearTimeout(hoverEnterTimerRef.current);
       }
     };
   }, []);
@@ -436,18 +450,18 @@ export function DynamicIsland({
   })();
 
   const borderColorClass = (() => {
-    if (isDragHovering) return 'border-[#D4FF00]';
+    if (isDragHovering) return 'border-[var(--accent)]';
     if (companionState === 'peek_alert' || isDistractionAlert) return 'border-[#FF4D2E]';
     if (showVolume || showGestureBanner || showHoldProgress || isHandSignaling) {
-      return 'border-[#D4FF00]';
+      return 'border-[var(--accent)]';
     }
     if (islandEvent) {
       if (islandEvent.tone === 'danger') return 'border-[#FF4D2E]';
       if (islandEvent.tone === 'good') return 'border-[#39FF88]';
       if (islandEvent.tone === 'warn') return 'border-[#FFB800]';
-      return 'border-[#D4FF00]';
+      return 'border-[var(--accent)]';
     }
-    if (contextSlide === 'timer' && focusActive) return 'border-[#D4FF00]';
+    if (contextSlide === 'timer' && focusActive) return 'border-[var(--accent)]';
     if (contextSlide === 'music' && isAudioPlaying) return 'border-[#39FF88]';
     return 'border-[#F2EFE9]';
   })();
@@ -591,13 +605,20 @@ export function DynamicIsland({
 
   const slimBorderColor = isSlimMode
     ? focusActive
-      ? 'border-[#D4FF00]'
+      ? 'border-[var(--accent)]'
       : isAudioPlaying
         ? 'border-[#39FF88]'
         : keepAwakeEnabled
-          ? 'border-[#D4FF00]/80'
+          ? 'border-[var(--accent)]/80'
           : 'border-[#4A4942]'
     : borderColorClass;
+
+  const hoverTiming =
+    hoverSensitivity === 'fast'
+      ? { enterMs: 0, leaveMs: 220 }
+      : hoverSensitivity === 'relaxed'
+        ? { enterMs: 180, leaveMs: 700 }
+        : { enterMs: 0, leaveMs: 420 };
 
   const hasBatteryPct = typeof systemStatus?.batteryPercent === 'number';
   const batteryPct = systemStatus?.batteryPercent ?? null;
@@ -611,12 +632,28 @@ export function DynamicIsland({
             window.clearTimeout(hoverGraceTimerRef.current);
             hoverGraceTimerRef.current = null;
           }
-          setHoverGrace(true);
-          setIslandHovered(true);
+          if (hoverEnterTimerRef.current !== null) {
+            window.clearTimeout(hoverEnterTimerRef.current);
+            hoverEnterTimerRef.current = null;
+          }
           updateIslandPointerGaze(e);
+          if (isSlimMode && hoverTiming.enterMs > 0 && !islandHovered) {
+            hoverEnterTimerRef.current = window.setTimeout(() => {
+              setHoverGrace(true);
+              setIslandHovered(true);
+              hoverEnterTimerRef.current = null;
+            }, hoverTiming.enterMs);
+          } else {
+            setHoverGrace(true);
+            setIslandHovered(true);
+          }
         }}
         onMouseMove={updateIslandPointerGaze}
         onMouseLeave={() => {
+          if (hoverEnterTimerRef.current !== null) {
+            window.clearTimeout(hoverEnterTimerRef.current);
+            hoverEnterTimerRef.current = null;
+          }
           setIslandHovered(false);
           setIslandPointerGaze({ x: 0, y: 0 });
           if (hoverGraceTimerRef.current !== null) {
@@ -625,7 +662,7 @@ export function DynamicIsland({
           hoverGraceTimerRef.current = window.setTimeout(() => {
             setHoverGrace(false);
             hoverGraceTimerRef.current = null;
-          }, 420);
+          }, hoverTiming.leaveMs);
         }}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
@@ -663,7 +700,7 @@ export function DynamicIsland({
             >
               <div className="min-w-0 flex-1 flex items-center justify-center">
                 {focusActive ? (
-                  <span className="font-mono-num text-[11px] font-extrabold text-[#D4FF00] leading-none">
+                  <span className="font-mono-num text-[11px] font-extrabold text-[var(--accent)] leading-none">
                     {formatClock(focusRemainingSec)}
                   </span>
                 ) : isAudioPlaying ? (
@@ -680,7 +717,7 @@ export function DynamicIsland({
                 ) : (
                   <span className="font-mono-num text-[11px] font-bold tracking-wider text-[#F5F2EB] leading-none">
                     {nowClock.hh}
-                    <span className="island-colon-pulse text-[#D4FF00]">:</span>
+                    <span className="island-colon-pulse text-[var(--accent)]">:</span>
                     {nowClock.mm}
                   </span>
                 )}
@@ -688,7 +725,7 @@ export function DynamicIsland({
 
               <div className="flex items-center gap-1 shrink-0">
                 {keepAwakeEnabled ? (
-                  <span className="font-mono-num text-[8px] font-extrabold text-[#D4FF00] leading-none">
+                  <span className="font-mono-num text-[8px] font-extrabold text-[var(--accent)] leading-none">
                     AWAKE
                   </span>
                 ) : hasBatteryPct && batteryPct !== null ? (
@@ -711,7 +748,7 @@ export function DynamicIsland({
                     cameraActive && !isPaused
                       ? 'bg-[#39FF88] animate-pulse'
                       : focusActive || keepAwakeEnabled
-                        ? 'bg-[#D4FF00]'
+                        ? 'bg-[var(--accent)]'
                         : isAudioPlaying
                           ? 'bg-[#39FF88]'
                           : 'bg-[#6E6A60]'
@@ -786,7 +823,7 @@ export function DynamicIsland({
                           companionState === 'peek_alert' || isDistractionAlert
                             ? 'text-[#FF4D2E]'
                             : showVolume || showGestureBanner || showHoldProgress || isHandSignaling
-                              ? 'text-[#D4FF00]'
+                              ? 'text-[var(--accent)]'
                               : islandEvent
                                 ? islandEvent.tone === 'danger'
                                   ? 'text-[#FF4D2E]'
@@ -794,9 +831,9 @@ export function DynamicIsland({
                                     ? 'text-[#39FF88]'
                                     : islandEvent.tone === 'warn'
                                       ? 'text-[#FFB800]'
-                                      : 'text-[#D4FF00]'
+                                      : 'text-[var(--accent)]'
                                 : contextSlide === 'timer' && focusActive
-                                  ? 'text-[#D4FF00]'
+                                  ? 'text-[var(--accent)]'
                                   : contextSlide === 'music' && isAudioPlaying
                                     ? 'text-[#39FF88]'
                                     : 'text-[#F5F2EB]'
@@ -813,14 +850,14 @@ export function DynamicIsland({
                     {showHoldProgress ? (
                       <div className="w-10 h-2 border border-[#F2EFE9] bg-[#1E1E1B] overflow-hidden">
                         <div
-                          className="h-full bg-[#D4FF00] transition-[width] duration-75"
+                          className="h-full bg-[var(--accent)] transition-[width] duration-75"
                           style={{ width: `${Math.round(holdPreview.progress * 100)}%` }}
                         />
                       </div>
                     ) : showVolume && volumeOverlay !== null ? (
-                      <div className="w-14 h-2 rounded-[2px] border border-[#D4FF00] bg-[#1E1E1B] overflow-hidden">
+                      <div className="w-14 h-2 rounded-[2px] border border-[var(--accent)] bg-[#1E1E1B] overflow-hidden">
                         <div
-                          className="h-full bg-[#D4FF00] transition-[width] duration-100"
+                          className="h-full bg-[var(--accent)] transition-[width] duration-100"
                           style={{ width: `${volumeOverlay}%` }}
                         />
                       </div>
@@ -858,7 +895,7 @@ export function DynamicIsland({
                       onToggleAudio();
                     }}
                     aria-label={isAudioPlaying ? 'Jeda media' : 'Putar media'}
-                    className="inline-flex items-center justify-center w-6 h-6 rounded-[4px] bg-[#D4FF00] text-[#0B0B0A] cursor-pointer"
+                    className="inline-flex items-center justify-center w-6 h-6 rounded-[4px] bg-[var(--accent)] text-[var(--accent-ink)] cursor-pointer"
                   >
                     {isAudioPlaying ? <PauseIcon className="w-3 h-3" /> : <PlayIcon className="w-3 h-3" />}
                   </button>
@@ -883,7 +920,7 @@ export function DynamicIsland({
                     onToggleFocus();
                   }}
                   aria-label={focusActive ? 'Jeda timer' : 'Mulai timer'}
-                  className="inline-flex items-center justify-center w-6 h-6 rounded-[4px] bg-[#D4FF00] text-[#0B0B0A] cursor-pointer"
+                  className="inline-flex items-center justify-center w-6 h-6 rounded-[4px] bg-[var(--accent)] text-[var(--accent-ink)] cursor-pointer"
                 >
                   {focusActive ? <PauseIcon className="w-3 h-3" /> : <PlayIcon className="w-3 h-3" />}
                 </button>
@@ -897,7 +934,7 @@ export function DynamicIsland({
                 <button
                   type="button"
                   onClick={onOpenDashboard}
-                  className="min-h-[28px] px-2.5 py-1 rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] text-[10px] font-extrabold cursor-pointer"
+                  className="min-h-[28px] px-2.5 py-1 rounded-[4px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-[10px] font-extrabold cursor-pointer"
                 >
                   Dashboard
                 </button>
@@ -906,7 +943,7 @@ export function DynamicIsland({
                 type="button"
                 onClick={() => setExpanded(false)}
                 aria-label="Tutup Dynamic Island"
-                className="w-7 h-7 rounded-[4px] border border-[#383732] bg-[#1E1E1B] hover:border-[#F2EFE9] hover:text-[#D4FF00] text-xs font-extrabold text-[#F5F2EB] inline-flex items-center justify-center cursor-pointer"
+                className="w-7 h-7 rounded-[4px] border border-[#383732] bg-[#1E1E1B] hover:border-[#F2EFE9] hover:text-[var(--accent)] text-xs font-extrabold text-[#F5F2EB] inline-flex items-center justify-center cursor-pointer"
               >
                 ×
               </button>
@@ -943,7 +980,7 @@ export function DynamicIsland({
                       onClick={() => setDrawerTab(t.id)}
                       className={`min-h-[26px] rounded-[3px] text-[11px] font-bold cursor-pointer transition-colors ${
                         active
-                          ? 'bg-[#D4FF00] text-[#0B0B0A]'
+                          ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                           : 'text-[#B5B0A4] hover:text-[#F5F2EB]'
                       }`}
                     >
@@ -966,7 +1003,7 @@ export function DynamicIsland({
                             className="w-11 h-11 rounded-[4px] object-cover border border-[#383732] shrink-0"
                           />
                         ) : (
-                          <div className="w-11 h-11 rounded-[4px] border border-[#383732] bg-[#0B0B0A] flex items-center justify-center font-mono-num text-xs font-extrabold text-[#D4FF00] shrink-0">
+                          <div className="w-11 h-11 rounded-[4px] border border-[#383732] bg-[#0B0B0A] flex items-center justify-center font-mono-num text-xs font-extrabold text-[var(--accent)] shrink-0">
                             {currentTrack ? sourceLabel.slice(0, 2) : '♪'}
                           </div>
                         )}
@@ -1015,7 +1052,7 @@ export function DynamicIsland({
                           onClick={onToggleAudio}
                           disabled={!currentTrack}
                           aria-label={isAudioPlaying ? 'Jeda media' : 'Putar media'}
-                          className="w-7 h-7 rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] inline-flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          className="w-7 h-7 rounded-[4px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] inline-flex items-center justify-center cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           {isAudioPlaying ? <PauseIcon className="w-3.5 h-3.5" /> : <PlayIcon className="w-3.5 h-3.5" />}
                         </button>
@@ -1055,7 +1092,7 @@ export function DynamicIsland({
                         <div className="flex items-center gap-1 min-w-0">
                           <span className="text-[#7F7B71] font-bold">DAYA</span>
                           {keepAwakeEnabled && (
-                            <span className="px-1 py-[1px] rounded-[2px] bg-[#1E2009] border border-[#D4FF00]/50 text-[#D4FF00] text-[8px] font-extrabold leading-none">
+                            <span className="px-1 py-[1px] rounded-[2px] bg-[#161613] border border-[var(--accent)]/50 text-[var(--accent)] text-[8px] font-extrabold leading-none">
                               AWAKE
                             </span>
                           )}
@@ -1086,7 +1123,7 @@ export function DynamicIsland({
                                   systemStatus?.batteryPercent !== undefined &&
                                   systemStatus.batteryPercent <= 20
                                 ? 'bg-[#FF4D2E]'
-                                : 'bg-[#D4FF00]'
+                                : 'bg-[var(--accent)]'
                           }`}
                           style={{
                             width: `${
@@ -1122,7 +1159,7 @@ export function DynamicIsland({
                         </span>
                         <span className="text-[#7F7B71] font-bold shrink-0">
                           CPU{' '}
-                          <span className="text-[#D4FF00]">
+                          <span className="text-[var(--accent)]">
                             {systemStatus?.cpuPercent !== null &&
                             systemStatus?.cpuPercent !== undefined
                               ? `${systemStatus.cpuPercent}%`
@@ -1137,45 +1174,100 @@ export function DynamicIsland({
                               ? 'bg-[#FF4D2E]'
                               : (systemStatus?.ramUsedPercent ?? 0) >= 70
                                 ? 'bg-[#FFB800]'
-                                : 'bg-[#D4FF00]'
+                                : 'bg-[var(--accent)]'
                           }`}
                           style={{ width: `${systemStatus?.ramUsedPercent ?? 0}%` }}
                         />
                       </div>
                     </div>
 
-                    {/* Card 3: Audio Device + Mute Toggle */}
-                    <button
-                      type="button"
-                      onClick={() => onToggleMute?.()}
-                      title={`${systemStatus?.audioDeviceName || 'Default'} — Klik untuk Mute/Unmute`}
-                      className="px-2.5 py-1.5 rounded-[5px] border border-[#272723] hover:border-[#383732] bg-[#0B0B0A] flex items-center justify-between gap-1.5 text-left cursor-pointer min-w-0"
+                    {/* Card 3: Audio Device + Mute Toggle + Scroll/Click Volume Bar */}
+                    <div
+                      onWheel={(e) => {
+                        if (!onSetVolume) return;
+                        e.preventDefault();
+                        const currentVol = systemStatus?.volumePercent ?? 50;
+                        const step = e.deltaY < 0 ? 4 : -4;
+                        onSetVolume(Math.max(0, Math.min(100, currentVol + step)));
+                      }}
+                      title={`${systemStatus?.audioDeviceName || 'Default'} — Klik nama untuk Mute/Unmute · Scroll atau klik bar untuk atur volume`}
+                      className="px-2.5 py-1.5 rounded-[5px] border border-[#272723] hover:border-[#383732] bg-[#0B0B0A] space-y-1 min-w-0"
                     >
-                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                      <button
+                        type="button"
+                        onClick={() => onToggleMute?.()}
+                        className="w-full flex items-center justify-between gap-1.5 text-left cursor-pointer min-w-0"
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                          <span
+                            className={`font-bold shrink-0 ${
+                              systemStatus?.audioIsWireless ? 'text-[#39FF88]' : 'text-[#7F7B71]'
+                            }`}
+                          >
+                            {systemStatus?.audioIsWireless ? 'TWS' : 'AUD'}
+                          </span>
+                          <span className="text-[#F5F2EB] font-bold truncate">
+                            {formatAudioDeviceLabel(systemStatus?.audioDeviceName)}
+                          </span>
+                        </div>
                         <span
-                          className={`font-bold shrink-0 ${
-                            systemStatus?.audioIsWireless ? 'text-[#39FF88]' : 'text-[#7F7B71]'
+                          className={`text-[9px] font-extrabold shrink-0 ${
+                            systemStatus?.audioMuted ? 'text-[#FF4D2E]' : 'text-[var(--accent)]'
                           }`}
                         >
-                          {systemStatus?.audioIsWireless ? 'TWS' : 'AUD'}
+                          {systemStatus?.audioMuted
+                            ? 'MUTE'
+                            : systemStatus?.volumePercent !== null &&
+                                systemStatus?.volumePercent !== undefined
+                              ? `${systemStatus.volumePercent}%`
+                              : 'ON'}
                         </span>
-                        <span className="text-[#F5F2EB] font-bold truncate">
-                          {formatAudioDeviceLabel(systemStatus?.audioDeviceName)}
-                        </span>
-                      </div>
-                      <span
-                        className={`text-[9px] font-extrabold shrink-0 ${
-                          systemStatus?.audioMuted ? 'text-[#FF4D2E]' : 'text-[#D4FF00]'
-                        }`}
+                      </button>
+
+                      <div
+                        role="slider"
+                        tabIndex={0}
+                        aria-label="Volume audio"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={systemStatus?.audioMuted ? 0 : (systemStatus?.volumePercent ?? 50)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (!onSetVolume) return;
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const pct = Math.max(
+                            0,
+                            Math.min(100, Math.round(((e.clientX - rect.left) / Math.max(rect.width, 1)) * 100))
+                          );
+                          onSetVolume(pct);
+                        }}
+                        onKeyDown={(e) => {
+                          if (!onSetVolume) return;
+                          const cur = systemStatus?.volumePercent ?? 50;
+                          if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            onSetVolume(Math.min(100, cur + 5));
+                          } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+                            e.preventDefault();
+                            onSetVolume(Math.max(0, cur - 5));
+                          }
+                        }}
+                        className="py-[2px] -my-[2px] cursor-pointer"
                       >
-                        {systemStatus?.audioMuted
-                          ? 'MUTE'
-                          : systemStatus?.volumePercent !== null &&
-                              systemStatus?.volumePercent !== undefined
-                            ? `${systemStatus.volumePercent}%`
-                            : 'ON'}
-                      </span>
-                    </button>
+                        <div className="h-[3px] w-full rounded-full bg-[#1C1C18] overflow-hidden">
+                          <div
+                            className={`h-full transition-[width] duration-150 ${
+                              systemStatus?.audioMuted ? 'bg-[#FF4D2E]' : 'bg-[var(--accent)]'
+                            }`}
+                            style={{
+                              width: `${
+                                systemStatus?.audioMuted ? 0 : (systemStatus?.volumePercent ?? 50)
+                              }%`,
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
 
                     {/* Card 4: Wi-Fi Network (Full card width, zero artificial truncation) */}
                     <div
@@ -1211,7 +1303,7 @@ export function DynamicIsland({
                         className={`flex-1 flex items-center justify-center gap-1.5 min-h-[34px] rounded-[4px] border text-[11px] font-bold px-2 cursor-pointer ${
                           cameraActive
                             ? 'border-[#39FF88]/60 bg-[#10291B] text-[#39FF88]'
-                            : 'border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A]'
+                            : 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]'
                         }`}
                       >
                         <CameraIcon className="w-3.5 h-3.5 shrink-0" />
@@ -1272,7 +1364,7 @@ export function DynamicIsland({
                         }
                         setExpanded(false);
                       }}
-                      className="flex items-center justify-center gap-1.5 min-h-[34px] rounded-[4px] border border-[#383732] hover:border-[#D4FF00] bg-[#181815] hover:bg-[#D4FF00] text-[#F5F2EB] hover:text-[#0B0B0A] text-[11px] font-bold px-2 cursor-pointer transition-colors"
+                      className="flex items-center justify-center gap-1.5 min-h-[34px] rounded-[4px] border border-[#383732] hover:border-[var(--accent)] bg-[#181815] hover:bg-[var(--accent)] text-[#F5F2EB] hover:text-[var(--accent-ink)] text-[11px] font-bold px-2 cursor-pointer transition-colors"
                     >
                       <LayersIcon className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">{primaryRoutineName || 'Buat Mode'}</span>
@@ -1290,7 +1382,7 @@ export function DynamicIsland({
                       onClick={() => setTimerMode('countdown')}
                       className={`min-h-[24px] rounded-[3px] text-[10px] font-bold cursor-pointer ${
                         timerMode === 'countdown'
-                          ? 'bg-[#D4FF00] text-[#0B0B0A]'
+                          ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                           : 'text-[#B5B0A4] hover:text-[#F5F2EB]'
                       }`}
                     >
@@ -1301,7 +1393,7 @@ export function DynamicIsland({
                       onClick={() => setTimerMode('reminder')}
                       className={`min-h-[24px] rounded-[3px] text-[10px] font-bold cursor-pointer ${
                         timerMode === 'reminder'
-                          ? 'bg-[#D4FF00] text-[#0B0B0A]'
+                          ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                           : 'text-[#B5B0A4] hover:text-[#F5F2EB]'
                       }`}
                     >
@@ -1313,8 +1405,8 @@ export function DynamicIsland({
                     <>
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
-                          <ClockIcon className="w-4 h-4 text-[#D4FF00]" />
-                          <span className="font-mono-num text-2xl font-extrabold tracking-tight text-[#D4FF00]">
+                          <ClockIcon className="w-4 h-4 text-[var(--accent)]" />
+                          <span className="font-mono-num text-2xl font-extrabold tracking-tight text-[var(--accent)]">
                             {formatClock(focusRemainingSec)}
                           </span>
                         </div>
@@ -1331,7 +1423,7 @@ export function DynamicIsland({
                             onClick={() => onSaveFocusMinutes(mins)}
                             className={`min-h-[26px] rounded-[4px] border text-[11px] font-mono-num font-bold cursor-pointer ${
                               focusMinutes === mins
-                                ? 'border-[#D4FF00] bg-[#1E1E1B] text-[#D4FF00]'
+                                ? 'border-[var(--accent)] bg-[#1E1E1B] text-[var(--accent)]'
                                 : 'border-[#383732] bg-[#0B0B0A] text-[#B5B0A4] hover:text-[#F5F2EB]'
                             }`}
                           >
@@ -1355,7 +1447,7 @@ export function DynamicIsland({
                           value={timerDraftMinutes}
                           onChange={(e) => setTimerDraftMinutes(e.target.value)}
                           aria-label="Durasi timer dalam menit"
-                          className="w-14 rounded-[4px] border border-[#383732] focus:border-[#D4FF00] bg-[#0B0B0A] px-2 py-1 font-mono-num text-xs text-[#F5F2EB]"
+                          className="w-14 rounded-[4px] border border-[#383732] focus:border-[var(--accent)] bg-[#0B0B0A] px-2 py-1 font-mono-num text-xs text-[#F5F2EB]"
                         />
                         <span className="text-[11px] text-[#B5B0A4]">mnt</span>
                         <button
@@ -1368,7 +1460,7 @@ export function DynamicIsland({
                         <button
                           type="button"
                           onClick={onToggleFocus}
-                          className="min-h-[28px] px-3 rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] text-[11px] font-extrabold cursor-pointer"
+                          className="min-h-[28px] px-3 rounded-[4px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-[11px] font-extrabold cursor-pointer"
                         >
                           {focusActive ? 'Jeda' : 'Mulai'}
                         </button>
@@ -1429,7 +1521,7 @@ export function DynamicIsland({
                         />
                         <button
                           type="submit"
-                          className="px-2.5 rounded-[4px] bg-[#D4FF00] text-[#0B0B0A] text-[10px] font-extrabold cursor-pointer"
+                          className="px-2.5 rounded-[4px] bg-[var(--accent)] text-[var(--accent-ink)] text-[10px] font-extrabold cursor-pointer"
                         >
                           Set
                         </button>
@@ -1498,7 +1590,7 @@ export function DynamicIsland({
                                 >
                                   <CheckIcon className="w-2.5 h-2.5" />
                                 </span>
-                                <span className="font-mono-num font-bold text-[#D4FF00]">{r.timeHHMM}</span>
+                                <span className="font-mono-num font-bold text-[var(--accent)]">{r.timeHHMM}</span>
                                 <span className={`truncate ${r.enabled ? '' : 'line-through text-[#7F7B71]'}`}>
                                   {r.label}
                                 </span>
@@ -1548,7 +1640,7 @@ export function DynamicIsland({
                           onOpenAiSettings();
                           setExpanded(false);
                         }}
-                        className="font-bold text-[#D4FF00] hover:underline cursor-pointer"
+                        className="font-bold text-[var(--accent)] hover:underline cursor-pointer"
                       >
                         {hasAiKey ? 'Atur AI' : 'Pasang API Key'}
                       </button>
@@ -1570,7 +1662,7 @@ export function DynamicIsland({
                               key={q.label}
                               type="button"
                               onClick={() => onRunAiPrompt(q.prompt)}
-                              className="min-h-[24px] px-2 py-0.5 rounded-[4px] border border-[#383732] hover:border-[#D4FF00] bg-[#141412] text-[10px] font-medium text-[#B5B0A4] hover:text-[#F5F2EB] cursor-pointer"
+                              className="min-h-[24px] px-2 py-0.5 rounded-[4px] border border-[#383732] hover:border-[var(--accent)] bg-[#141412] text-[10px] font-medium text-[#B5B0A4] hover:text-[#F5F2EB] cursor-pointer"
                             >
                               {q.label}
                             </button>
@@ -1590,7 +1682,7 @@ export function DynamicIsland({
                               <div
                                 className={`max-w-[92%] rounded-[4px] px-2 py-1 text-[11px] leading-snug ${
                                   isUser
-                                    ? 'bg-[#D4FF00] text-[#0B0B0A] font-semibold'
+                                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] font-semibold'
                                     : 'bg-[#181815] border border-[#2C2C27] text-[#F5F2EB]'
                                 }`}
                               >
@@ -1621,7 +1713,7 @@ export function DynamicIsland({
                                           1200
                                         );
                                       }}
-                                      className="font-mono-num text-[9px] font-bold text-[#B5B0A4] hover:text-[#D4FF00] cursor-pointer"
+                                      className="font-mono-num text-[9px] font-bold text-[#B5B0A4] hover:text-[var(--accent)] cursor-pointer"
                                     >
                                       {copied ? '✓ Disalin' : 'Salin'}
                                     </button>
@@ -1632,7 +1724,7 @@ export function DynamicIsland({
                           );
                         })}
                         {aiBusy && (
-                          <p className="font-mono-num text-[10px] text-[#D4FF00] animate-pulse">
+                          <p className="font-mono-num text-[10px] text-[var(--accent)] animate-pulse">
                             Mengetik balasan...
                           </p>
                         )}
@@ -1646,12 +1738,12 @@ export function DynamicIsland({
                       value={aiInput}
                       onChange={(e) => setAiInput(e.target.value)}
                       placeholder="Tanya, hitung, cuaca, buka app..."
-                      className="flex-1 min-w-0 rounded-[4px] bg-[#0B0B0A] border border-[#383732] focus:border-[#D4FF00] px-2.5 py-1.5 text-xs text-[#F5F2EB] placeholder:text-[#7F7B71]"
+                      className="flex-1 min-w-0 rounded-[4px] bg-[#0B0B0A] border border-[#383732] focus:border-[var(--accent)] px-2.5 py-1.5 text-xs text-[#F5F2EB] placeholder:text-[#7F7B71]"
                     />
                     <button
                       type="submit"
                       disabled={aiBusy}
-                      className="min-h-[30px] px-3 rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] disabled:opacity-50 text-xs font-extrabold cursor-pointer shrink-0"
+                      className="min-h-[30px] px-3 rounded-[4px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] disabled:opacity-50 text-xs font-extrabold cursor-pointer shrink-0"
                     >
                       {aiBusy ? '...' : 'Kirim'}
                     </button>
@@ -1668,11 +1760,11 @@ export function DynamicIsland({
                       value={shelfDraft}
                       onChange={(e) => setShelfDraft(e.target.value)}
                       placeholder="Simpan catatan atau link cepat..."
-                      className="flex-1 min-w-0 rounded-[4px] bg-[#0B0B0A] border border-[#383732] focus:border-[#D4FF00] px-2.5 py-1.5 text-xs text-[#F5F2EB] placeholder:text-[#7F7B71]"
+                      className="flex-1 min-w-0 rounded-[4px] bg-[#0B0B0A] border border-[#383732] focus:border-[var(--accent)] px-2.5 py-1.5 text-xs text-[#F5F2EB] placeholder:text-[#7F7B71]"
                     />
                     <button
                       type="submit"
-                      className="min-h-[30px] px-2.5 rounded-[4px] border border-[#383732] bg-[#1E1E1B] hover:border-[#D4FF00] hover:text-[#D4FF00] text-[11px] font-bold cursor-pointer shrink-0"
+                      className="min-h-[30px] px-2.5 rounded-[4px] border border-[#383732] bg-[#1E1E1B] hover:border-[var(--accent)] hover:text-[var(--accent)] text-[11px] font-bold cursor-pointer shrink-0"
                     >
                       Simpan
                     </button>
@@ -1686,10 +1778,23 @@ export function DynamicIsland({
                     <button
                       type="button"
                       onClick={() => fileInputRef.current?.click()}
-                      className="min-h-[30px] px-2.5 rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] text-[11px] font-extrabold cursor-pointer shrink-0"
+                      className="min-h-[30px] px-2 rounded-[4px] border border-[#383732] bg-[#1E1E1B] hover:border-[var(--accent)] text-[#F5F2EB] text-[11px] font-bold cursor-pointer shrink-0"
                     >
                       + File
                     </button>
+                    {onCaptureScreenshot && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpanded(false);
+                          window.setTimeout(() => onCaptureScreenshot(), 120);
+                        }}
+                        title="Tangkap screenshot layar langsung ke Shelf"
+                        className="min-h-[30px] px-2.5 rounded-[4px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-[11px] font-extrabold cursor-pointer shrink-0"
+                      >
+                        Capture
+                      </button>
+                    )}
                   </form>
 
                   {shelfItems.length > 0 ? (
@@ -1740,7 +1845,7 @@ export function DynamicIsland({
                                     ? `Klik untuk buka: ${item.filePath}`
                                     : `Klik untuk salin: ${item.content}`
                                 }
-                                className="flex items-center gap-2 min-w-0 flex-1 text-left text-[#F5F2EB] hover:text-[#D4FF00] cursor-pointer"
+                                className="flex items-center gap-2 min-w-0 flex-1 text-left text-[#F5F2EB] hover:text-[var(--accent)] cursor-pointer"
                               >
                                 {item.kind === 'image' && item.previewUrl ? (
                                   <img
@@ -1749,7 +1854,7 @@ export function DynamicIsland({
                                     className="w-6 h-6 rounded-[2px] object-cover border border-[#383732] shrink-0"
                                   />
                                 ) : (
-                                  <span className="font-mono-num text-[9px] font-bold px-1.5 py-0.5 rounded-[2px] border border-[#383732] bg-[#181815] text-[#D4FF00] shrink-0">
+                                  <span className="font-mono-num text-[9px] font-bold px-1.5 py-0.5 rounded-[2px] border border-[#383732] bg-[#181815] text-[var(--accent)] shrink-0">
                                     {badgeLabel}
                                   </span>
                                 )}
@@ -1766,7 +1871,7 @@ export function DynamicIsland({
                                   type="button"
                                   onClick={handleCopyShelfItem}
                                   title="Salin ke clipboard (siap Ctrl+V)"
-                                  className="px-1.5 py-0.5 rounded-[3px] border border-[#383732] hover:border-[#D4FF00] bg-[#141412] font-mono-num text-[9px] font-bold text-[#D4FF00] cursor-pointer"
+                                  className="px-1.5 py-0.5 rounded-[3px] border border-[#383732] hover:border-[var(--accent)] bg-[#141412] font-mono-num text-[9px] font-bold text-[var(--accent)] cursor-pointer"
                                 >
                                   Copy
                                 </button>
@@ -1776,7 +1881,7 @@ export function DynamicIsland({
                                     onClick={() => onRevealShelfFile(item.filePath!)}
                                     aria-label={`Tampilkan folder ${item.title}`}
                                     title="Tampilkan di File Explorer"
-                                    className="text-[#B5B0A4] hover:text-[#D4FF00] cursor-pointer p-0.5"
+                                    className="text-[#B5B0A4] hover:text-[var(--accent)] cursor-pointer p-0.5"
                                   >
                                     <FolderIcon className="w-3 h-3" />
                                   </button>
@@ -1815,16 +1920,17 @@ export function DynamicIsland({
                 </div>
               )}
 
-              {/* Tab 5: Daily Micro-Tools (4 focused tools) */}
+              {/* Tab 5: Daily Micro-Tools (5 focused tools) */}
               {drawerTab === 'tools' && (
                 <div className="rounded-[5px] border border-[#2C2C27] bg-[#181815] p-2.5 space-y-2">
-                  <div className="grid grid-cols-4 gap-1">
+                  <div className="grid grid-cols-5 gap-1">
                     {(
                       [
                         { id: 'notes', label: 'Catatan' },
+                        { id: 'clipboard', label: 'Clip' },
                         { id: 'snippets', label: 'Snippet' },
                         { id: 'color', label: 'Warna' },
-                        { id: 'awake', label: keepAwakeEnabled ? 'Awake ON' : 'Awake' },
+                        { id: 'awake', label: keepAwakeEnabled ? 'Awake+' : 'Awake' },
                       ] as const
                     ).map((mt) => (
                       <button
@@ -1833,7 +1939,7 @@ export function DynamicIsland({
                         onClick={() => setMiniTool(mt.id)}
                         className={`min-h-[24px] rounded-[3px] border text-[10px] font-bold cursor-pointer ${
                           miniTool === mt.id
-                            ? 'border-[#D4FF00] bg-[#1E1E1B] text-[#D4FF00]'
+                            ? 'border-[var(--accent)] bg-[#1E1E1B] text-[var(--accent)]'
                             : 'border-[#2C2C27] bg-[#0B0B0A] text-[#B5B0A4] hover:text-[#F5F2EB]'
                         }`}
                       >
@@ -1852,7 +1958,7 @@ export function DynamicIsland({
                           onUpdateToolsState?.({ ...toolsState, scratchpad: e.target.value })
                         }
                         placeholder="Catatan cepat (auto-save)..."
-                        className="w-full rounded-[4px] border border-[#383732] focus:border-[#D4FF00] bg-[#0B0B0A] px-2 py-1 text-[11px] text-[#F5F2EB] placeholder:text-[#7F7B71] resize-none"
+                        className="w-full rounded-[4px] border border-[#383732] focus:border-[var(--accent)] bg-[#0B0B0A] px-2 py-1 text-[11px] text-[#F5F2EB] placeholder:text-[#7F7B71] resize-none"
                       />
                       <form
                         onSubmit={(e) => {
@@ -1875,11 +1981,11 @@ export function DynamicIsland({
                           value={miniCheckDraft}
                           onChange={(e) => setMiniCheckDraft(e.target.value)}
                           placeholder="+ Checklist baru..."
-                          className="flex-1 min-w-0 rounded-[4px] border border-[#383732] focus:border-[#D4FF00] bg-[#0B0B0A] px-2 py-1 text-[11px] text-[#F5F2EB]"
+                          className="flex-1 min-w-0 rounded-[4px] border border-[#383732] focus:border-[var(--accent)] bg-[#0B0B0A] px-2 py-1 text-[11px] text-[#F5F2EB]"
                         />
                         <button
                           type="submit"
-                          className="px-2.5 rounded-[4px] bg-[#D4FF00] text-[#0B0B0A] text-[10px] font-extrabold cursor-pointer"
+                          className="px-2.5 rounded-[4px] bg-[var(--accent)] text-[var(--accent-ink)] text-[10px] font-extrabold cursor-pointer"
                         >
                           Tambah
                         </button>
@@ -1902,7 +2008,7 @@ export function DynamicIsland({
                                     ),
                                   })
                                 }
-                                className="w-3 h-3 accent-[#D4FF00]"
+                                className="w-3 h-3 accent-[var(--accent)]"
                               />
                               <span className={`truncate ${c.done ? 'line-through text-[#7F7B71]' : ''}`}>
                                 {c.text}
@@ -1927,7 +2033,131 @@ export function DynamicIsland({
                     </div>
                   )}
 
-                  {/* 5B. Quick Snippets */}
+                  {/* 5B. Win32 Clipboard History */}
+                  {miniTool === 'clipboard' && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          value={miniClipSearch}
+                          onChange={(e) => setMiniClipSearch(e.target.value)}
+                          placeholder="Cari riwayat salin..."
+                          className="flex-1 min-w-0 rounded-[4px] border border-[#383732] focus:border-[var(--accent)] bg-[#0B0B0A] px-2 py-1 text-[11px] text-[#F5F2EB] placeholder:text-[#7F7B71]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateToolsState?.({
+                              ...toolsState,
+                              clipboardPaused: !toolsState.clipboardPaused,
+                            })
+                          }
+                          className={`px-2 py-1 rounded-[4px] border text-[10px] font-bold cursor-pointer shrink-0 ${
+                            toolsState.clipboardPaused
+                              ? 'border-[#FFB800] bg-[#2B2109] text-[#FFB800]'
+                              : 'border-[#383732] bg-[#0B0B0A] text-[#39FF88]'
+                          }`}
+                        >
+                          {toolsState.clipboardPaused ? 'Jeda' : 'Aktif'}
+                        </button>
+                        {toolsState.clipboardHistory.some((c) => !c.pinned) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateToolsState?.({
+                                ...toolsState,
+                                clipboardHistory: toolsState.clipboardHistory.filter((c) => c.pinned),
+                              })
+                            }
+                            className="px-2 py-1 rounded-[4px] border border-[#383732] bg-[#0B0B0A] hover:border-[#FF4D2E] text-[10px] font-bold text-[#B5B0A4] hover:text-[#FF4D2E] cursor-pointer shrink-0"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="max-h-[118px] overflow-y-auto space-y-1 pr-0.5">
+                        {(() => {
+                          const q = miniClipSearch.trim().toLowerCase();
+                          const filtered = [...toolsState.clipboardHistory]
+                            .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt)
+                            .filter((c) => !q || c.text.toLowerCase().includes(q));
+                          if (filtered.length === 0) {
+                            return (
+                              <p className="text-[11px] text-[#B5B0A4] text-center py-5">
+                                {toolsState.clipboardHistory.length === 0
+                                  ? 'Salin teks di Windows untuk mencatat otomatis di sini.'
+                                  : 'Tidak ada riwayat yang cocok.'}
+                              </p>
+                            );
+                          }
+                          return filtered.map((entry) => (
+                            <div
+                              key={entry.id}
+                              className="flex items-center justify-between gap-1 px-2 py-1 rounded-[4px] bg-[#0B0B0A] border border-[#272723] text-[11px]"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (onWriteClipboard) {
+                                    onWriteClipboard(entry.text);
+                                  } else {
+                                    navigator.clipboard?.writeText(entry.text).catch(() => {});
+                                  }
+                                  setMiniCopiedId(entry.id);
+                                  onNotifyIsland?.('CLIPBOARD DISALIN', 'good');
+                                  window.setTimeout(
+                                    () => setMiniCopiedId((c) => (c === entry.id ? null : c)),
+                                    1100
+                                  );
+                                }}
+                                title={entry.text}
+                                className="min-w-0 flex-1 text-left truncate text-[#F5F2EB] hover:text-[var(--accent)] cursor-pointer"
+                              >
+                                {miniCopiedId === entry.id ? '✓ Tersalin' : entry.text.replace(/\s+/g, ' ')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateToolsState?.({
+                                    ...toolsState,
+                                    clipboardHistory: toolsState.clipboardHistory.map((x) =>
+                                      x.id === entry.id ? { ...x, pinned: !x.pinned } : x
+                                    ),
+                                  })
+                                }
+                                title={entry.pinned ? 'Lepas pin' : 'Pin permanen'}
+                                className={`px-1.5 py-0.5 rounded-[3px] border font-mono-num text-[9px] font-bold cursor-pointer shrink-0 ${
+                                  entry.pinned
+                                    ? 'border-[var(--accent)] bg-[#1C1C16] text-[var(--accent)]'
+                                    : 'border-[#383732] bg-[#141412] text-[#7F7B71] hover:text-[#F5F2EB]'
+                                }`}
+                              >
+                                PIN
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateToolsState?.({
+                                    ...toolsState,
+                                    clipboardHistory: toolsState.clipboardHistory.filter(
+                                      (x) => x.id !== entry.id
+                                    ),
+                                  })
+                                }
+                                aria-label="Hapus riwayat clipboard"
+                                className="text-[#7F7B71] hover:text-[#FF4D2E] cursor-pointer p-0.5 shrink-0"
+                              >
+                                <TrashIcon className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ));
+                        })()}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 5C. Quick Snippets */}
                   {miniTool === 'snippets' && (
                     <div className="space-y-1.5">
                       <form
@@ -1967,7 +2197,7 @@ export function DynamicIsland({
                         />
                         <button
                           type="submit"
-                          className="px-2 rounded-[4px] bg-[#D4FF00] text-[#0B0B0A] text-[10px] font-extrabold cursor-pointer"
+                          className="px-2 rounded-[4px] bg-[var(--accent)] text-[var(--accent-ink)] text-[10px] font-extrabold cursor-pointer"
                         >
                           Pin
                         </button>
@@ -1984,13 +2214,17 @@ export function DynamicIsland({
                               className="flex items-center justify-between gap-1.5 px-2 py-1 rounded-[4px] bg-[#0B0B0A] border border-[#272723] text-[11px]"
                             >
                               <div className="min-w-0 flex-1">
-                                <span className="font-bold text-[#D4FF00] mr-1.5">{s.label}:</span>
+                                <span className="font-bold text-[var(--accent)] mr-1.5">{s.label}:</span>
                                 <span className="text-[#B5B0A4] truncate">{s.content}</span>
                               </div>
                               <button
                                 type="button"
                                 onClick={() => {
-                                  navigator.clipboard?.writeText(s.content).catch(() => {});
+                                  if (onWriteClipboard) {
+                                    onWriteClipboard(s.content);
+                                  } else {
+                                    navigator.clipboard?.writeText(s.content).catch(() => {});
+                                  }
                                   setMiniCopiedId(s.id);
                                   onNotifyIsland?.(`DISALIN · ${s.label.toUpperCase()}`, 'good');
                                   window.setTimeout(
@@ -2022,7 +2256,7 @@ export function DynamicIsland({
                     </div>
                   )}
 
-                  {/* 5C. Native Win32 Screen Color Picker */}
+                  {/* 5D. Native Win32 Screen Color Picker */}
                   {miniTool === 'color' && (
                     <div className="space-y-2">
                       <button
@@ -2031,7 +2265,7 @@ export function DynamicIsland({
                           setExpanded(false);
                           onPickScreenColor?.();
                         }}
-                        className="w-full min-h-[34px] rounded-[4px] border border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A] text-xs font-extrabold cursor-pointer"
+                        className="w-full min-h-[34px] rounded-[4px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-xs font-extrabold cursor-pointer"
                       >
                         Ambil Warna Layar (Klik Kiri / Esc Batal)
                       </button>
@@ -2043,7 +2277,11 @@ export function DynamicIsland({
                               key={hex}
                               type="button"
                               onClick={() => {
-                                navigator.clipboard?.writeText(hex).catch(() => {});
+                                if (onWriteClipboard) {
+                                  onWriteClipboard(hex);
+                                } else {
+                                  navigator.clipboard?.writeText(hex).catch(() => {});
+                                }
                                 setMiniCopiedId(hex);
                                 onNotifyIsland?.(`WARNA DISALIN · ${hex}`, 'good');
                                 window.setTimeout(
@@ -2051,7 +2289,7 @@ export function DynamicIsland({
                                   1000
                                 );
                               }}
-                              className="flex items-center gap-1.5 px-1.5 py-1 rounded-[4px] border border-[#383732] hover:border-[#D4FF00] bg-[#0B0B0A] font-mono-num text-[9px] font-bold cursor-pointer"
+                              className="flex items-center gap-1.5 px-1.5 py-1 rounded-[4px] border border-[#383732] hover:border-[var(--accent)] bg-[#0B0B0A] font-mono-num text-[9px] font-bold cursor-pointer"
                             >
                               <span
                                 className="w-3 h-3 rounded-[2px] border border-[#F2EFE9]/50 shrink-0"
@@ -2069,7 +2307,7 @@ export function DynamicIsland({
                     </div>
                   )}
 
-                  {/* 5D. Keep Awake (Cegah Layar Tidur) */}
+                  {/* 5E. Keep Awake (Cegah Layar Tidur) */}
                   {miniTool === 'awake' && (
                     <div className="rounded-[4px] border border-[#2C2C27] bg-[#0B0B0A] p-3 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
@@ -2098,7 +2336,7 @@ export function DynamicIsland({
                         className={`w-full min-h-[34px] rounded-[4px] border text-xs font-extrabold cursor-pointer ${
                           keepAwakeEnabled
                             ? 'border-[#FF4D2E] bg-[#2E1510] text-[#FF4D2E]'
-                            : 'border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A]'
+                            : 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]'
                         }`}
                       >
                         {keepAwakeEnabled ? 'Matikan Keep Awake' : 'Aktifkan Keep Awake'}

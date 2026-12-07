@@ -13,8 +13,9 @@ use serde::{Deserialize, Serialize};
 use tauri_plugin_opener::OpenerExt;
 use win_media::{
     control_media_sync, get_keep_awake_sync, get_media_session_sync, get_system_pulse_sync,
-    get_system_volume_sync, pick_screen_color_sync, scroll_os_sync, set_keep_awake_sync,
-    set_system_volume_sync, start_global_hotkey_listener, toggle_system_mute_sync, WindowsMediaInfo,
+    get_system_volume_sync, pick_screen_color_sync, read_clipboard_if_changed_sync,
+    scroll_os_sync, set_keep_awake_sync, set_system_volume_sync, start_global_hotkey_listener,
+    toggle_system_mute_sync, write_clipboard_text_sync, ClipboardUpdate, WindowsMediaInfo,
     WindowsSystemPulse,
 };
 
@@ -27,9 +28,34 @@ const ISLAND_COLLAPSED_H: f64 = 52.0;
 const ISLAND_HOVER_W: f64 = 436.0;
 const ISLAND_HOVER_H: f64 = 58.0;
 const ISLAND_EXPANDED_W: f64 = 448.0;
-const ISLAND_EXPANDED_H: f64 = 432.0;
+const ISLAND_EXPANDED_H: f64 = 444.0;
 
-struct IslandLayoutState(Mutex<(String, String)>);
+#[derive(Clone)]
+struct IslandLayout {
+    mode: String,
+    position: String,
+    monitor_index: Option<usize>,
+}
+
+struct IslandLayoutState(Mutex<IslandLayout>);
+
+#[derive(Default)]
+struct IslandVisibility {
+    manually_hidden: bool,
+    fullscreen_hidden: bool,
+}
+
+struct IslandVisibilityState(Mutex<IslandVisibility>);
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MonitorInfo {
+    index: usize,
+    name: String,
+    width: u32,
+    height: u32,
+    is_primary: bool,
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -119,18 +145,27 @@ fn island_dimensions(mode: &str) -> (f64, f64) {
     }
 }
 
-fn position_island(window: &WebviewWindow, mode: &str, position: &str) {
+fn position_island(
+    window: &WebviewWindow,
+    mode: &str,
+    position: &str,
+    monitor_index: Option<usize>,
+) {
     let (logical_w, logical_h) = island_dimensions(mode);
     let _ = window.set_size(Size::Logical(LogicalSize::new(logical_w, logical_h)));
 
-    let monitor = window
-        .primary_monitor()
-        .ok()
-        .flatten()
+    let monitor = monitor_index
+        .and_then(|idx| {
+            window
+                .available_monitors()
+                .ok()
+                .and_then(|list| list.into_iter().nth(idx))
+        })
+        .or_else(|| window.primary_monitor().ok().flatten())
         .or_else(|| window.current_monitor().ok().flatten());
 
     if let Some(m) = monitor {
-        let scale = window.scale_factor().unwrap_or(m.scale_factor());
+        let scale = m.scale_factor();
         let phys_w = (logical_w * scale).round() as i32;
         let phys_h = (logical_h * scale).round() as i32;
         let mon_pos = m.position();
@@ -156,6 +191,39 @@ fn position_island(window: &WebviewWindow, mode: &str, position: &str) {
         };
         let _ = window.set_position(Position::Physical(PhysicalPosition::new(x, y)));
     }
+}
+
+#[tauri::command]
+fn list_monitors(app: AppHandle) -> Vec<MonitorInfo> {
+    let primary = app
+        .get_webview_window("main")
+        .or_else(|| app.get_webview_window("island"))
+        .and_then(|w| w.primary_monitor().ok().flatten());
+    let monitors = app
+        .get_webview_window("main")
+        .or_else(|| app.get_webview_window("island"))
+        .and_then(|w| w.available_monitors().ok())
+        .unwrap_or_default();
+
+    monitors
+        .into_iter()
+        .enumerate()
+        .map(|(index, m)| {
+            let size = m.size();
+            let pos = m.position();
+            let is_primary = primary
+                .as_ref()
+                .map(|p| p.position() == pos && p.size() == size)
+                .unwrap_or(index == 0);
+            MonitorInfo {
+                index,
+                name: format!("Monitor {} ({}×{})", index + 1, size.width, size.height),
+                width: size.width,
+                height: size.height,
+                is_primary,
+            }
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -357,12 +425,17 @@ fn configure_island_window(
     state: tauri::State<'_, IslandLayoutState>,
     mode: String,
     position: String,
+    monitor_index: Option<usize>,
 ) -> Result<(), String> {
     if let Ok(mut guard) = state.0.lock() {
-        *guard = (mode.clone(), position.clone());
+        *guard = IslandLayout {
+            mode: mode.clone(),
+            position: position.clone(),
+            monitor_index,
+        };
     }
     if let Some(island) = app.get_webview_window("island") {
-        position_island(&island, &mode, &position);
+        position_island(&island, &mode, &position, monitor_index);
     }
     Ok(())
 }
@@ -374,16 +447,53 @@ fn resize_island(
     expanded: bool,
 ) -> Result<(), String> {
     let mode = if expanded { "expanded" } else { "collapsed" };
-    let pos = state
+    let (pos, mon_idx) = state
         .0
         .lock()
-        .map(|g| g.1.clone())
-        .unwrap_or_else(|_| "top_center".to_string());
+        .map(|g| (g.position.clone(), g.monitor_index))
+        .unwrap_or_else(|_| ("top_center".to_string(), None));
     if let Ok(mut guard) = state.0.lock() {
-        guard.0 = mode.to_string();
+        guard.mode = mode.to_string();
     }
     if let Some(island) = app.get_webview_window("island") {
-        position_island(&island, mode, &pos);
+        position_island(&island, mode, &pos, mon_idx);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_island_fullscreen_hidden(
+    app: AppHandle,
+    layout_state: tauri::State<'_, IslandLayoutState>,
+    vis_state: tauri::State<'_, IslandVisibilityState>,
+    hidden: bool,
+) -> Result<(), String> {
+    let manually_hidden = if let Ok(mut vis) = vis_state.0.lock() {
+        vis.fullscreen_hidden = hidden;
+        vis.manually_hidden
+    } else {
+        false
+    };
+    if manually_hidden {
+        return Ok(());
+    }
+    if let Some(island) = app.get_webview_window("island") {
+        if hidden {
+            let _ = island.hide();
+        } else {
+            let layout = layout_state
+                .0
+                .lock()
+                .map(|g| g.clone())
+                .unwrap_or_else(|_| IslandLayout {
+                    mode: "collapsed".to_string(),
+                    position: "top_center".to_string(),
+                    monitor_index: None,
+                });
+            position_island(&island, &layout.mode, &layout.position, layout.monitor_index);
+            let _ = island.show();
+            let _ = island.set_always_on_top(true);
+        }
     }
     Ok(())
 }
@@ -831,18 +941,162 @@ async fn pick_screen_color(app: AppHandle) -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
+async fn get_clipboard_update(last_seq: u32) -> Option<ClipboardUpdate> {
+    tauri::async_runtime::spawn_blocking(move || read_clipboard_if_changed_sync(last_seq))
+        .await
+        .ok()
+        .flatten()
+}
+
+#[tauri::command]
+async fn write_clipboard_text(text: String) -> Result<u32, String> {
+    tauri::async_runtime::spawn_blocking(move || write_clipboard_text_sync(&text))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn capture_screenshot_to_shelf(
+    app: AppHandle,
+    monitor_index: Option<usize>,
+) -> Result<DroppedFileInfo, String> {
+    let was_visible = app
+        .get_webview_window("island")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    if was_visible {
+        if let Some(island) = app.get_webview_window("island") {
+            let _ = island.hide();
+        }
+    }
+
+    let captures_dir = app
+        .path()
+        .app_local_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join("captures");
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let out_path = captures_dir.join(format!("Gestry_Capture_{ts}.png"));
+    let out_path_str = out_path.to_string_lossy().to_string();
+
+    let capture_res = tauri::async_runtime::spawn_blocking(move || {
+        if was_visible {
+            std::thread::sleep(std::time::Duration::from_millis(160));
+        }
+        if let Some(parent) = out_path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let script = r#"
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class GestryDpi {
+    [DllImport("user32.dll")]
+    public static extern bool SetProcessDPIAware();
+}
+"@
+[void][GestryDpi]::SetProcessDPIAware()
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+$screens = [System.Windows.Forms.Screen]::AllScreens
+$idx = -1
+if ($env:GESTRY_MON_IDX -match '^\d+$') { $idx = [int]$env:GESTRY_MON_IDX }
+if ($idx -ge 0 -and $idx -lt $screens.Length) {
+    $scr = $screens[$idx]
+} else {
+    $scr = [System.Windows.Forms.Screen]::PrimaryScreen
+}
+$b = $scr.Bounds
+$bmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+try {
+    $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+    $bmp.Save($env:GESTRY_SHOT_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
+} finally {
+    $g.Dispose()
+    $bmp.Dispose()
+}
+"#;
+            let mut cmd = std::process::Command::new("powershell.exe");
+            cmd.args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-STA",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                script,
+            ])
+            .env("GESTRY_SHOT_OUT", &out_path_str)
+            .creation_flags(0x08000000);
+            if let Some(idx) = monitor_index {
+                cmd.env("GESTRY_MON_IDX", idx.to_string());
+            }
+            let out = cmd.output().map_err(|e| e.to_string())?;
+            if !out.status.success() {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                return Err(if err.is_empty() {
+                    "Gagal menangkap screenshot".to_string()
+                } else {
+                    err
+                });
+            }
+            Ok(out_path_str)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = monitor_index;
+            Err("Screenshot capture hanya didukung di Windows".to_string())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    if was_visible {
+        if let Some(island) = app.get_webview_window("island") {
+            let _ = island.show();
+            let _ = island.set_always_on_top(true);
+        }
+    }
+
+    let final_path = capture_res?;
+    inspect_dropped_file(final_path)
+}
+
+#[tauri::command]
 fn toggle_island(app: AppHandle) -> Result<bool, String> {
     if let Some(island) = app.get_webview_window("island") {
         let visible = island.is_visible().unwrap_or(true);
         if visible {
+            if let Some(vis_state) = app.try_state::<IslandVisibilityState>() {
+                if let Ok(mut vis) = vis_state.0.lock() {
+                    vis.manually_hidden = true;
+                }
+            }
             let _ = island.hide();
             return Ok(false);
         }
-        let (mode, pos) = app
+        if let Some(vis_state) = app.try_state::<IslandVisibilityState>() {
+            if let Ok(mut vis) = vis_state.0.lock() {
+                vis.manually_hidden = false;
+                vis.fullscreen_hidden = false;
+            }
+        }
+        let layout = app
             .try_state::<IslandLayoutState>()
             .and_then(|s| s.0.lock().ok().map(|g| g.clone()))
-            .unwrap_or_else(|| ("collapsed".to_string(), "top_center".to_string()));
-        position_island(&island, &mode, &pos);
+            .unwrap_or_else(|| IslandLayout {
+                mode: "collapsed".to_string(),
+                position: "top_center".to_string(),
+                monitor_index: None,
+            });
+        position_island(&island, &layout.mode, &layout.position, layout.monitor_index);
         let _ = island.show();
         let _ = island.set_always_on_top(true);
         return Ok(true);
@@ -856,13 +1110,15 @@ pub fn run() {
             let _ = show_dashboard(app.clone());
         }))
         .plugin(tauri_plugin_opener::init())
-        .manage(IslandLayoutState(Mutex::new((
-            "collapsed".to_string(),
-            "top_center".to_string(),
-        ))))
+        .manage(IslandLayoutState(Mutex::new(IslandLayout {
+            mode: "collapsed".to_string(),
+            position: "top_center".to_string(),
+            monitor_index: None,
+        })))
+        .manage(IslandVisibilityState(Mutex::new(IslandVisibility::default())))
         .setup(|app| {
             if let Some(island) = app.get_webview_window("island") {
-                position_island(&island, "collapsed", "top_center");
+                position_island(&island, "collapsed", "top_center", None);
                 let _ = island.set_always_on_top(true);
             }
 
@@ -961,6 +1217,11 @@ pub fn run() {
             get_keep_awake,
             set_keep_awake,
             pick_screen_color,
+            list_monitors,
+            set_island_fullscreen_hidden,
+            get_clipboard_update,
+            write_clipboard_text,
+            capture_screenshot_to_shelf,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gestry Tauri application");

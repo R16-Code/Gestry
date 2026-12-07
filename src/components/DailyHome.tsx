@@ -191,7 +191,9 @@ export function DailyHome({
         [13, 17], [17, 18], [18, 19], [19, 20],
         [0, 17],
       ];
-      ctx.strokeStyle = '#D4FF00';
+      const accentHex =
+        getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#D4FF00';
+      ctx.strokeStyle = accentHex;
       ctx.lineWidth = 2.4;
       ctx.lineCap = 'square';
       for (const [a, b] of pairs) {
@@ -201,7 +203,7 @@ export function DailyHome({
         ctx.stroke();
       }
       pts.forEach((pt, idx) => {
-        ctx.fillStyle = [4, 8, 12, 16, 20].includes(idx) ? '#D4FF00' : '#F5F2EB';
+        ctx.fillStyle = [4, 8, 12, 16, 20].includes(idx) ? accentHex : '#F5F2EB';
         ctx.beginPath();
         ctx.arc(mx(pt.x), my(pt.y), idx % 4 === 0 && idx > 0 ? 4 : 2.3, 0, Math.PI * 2);
         ctx.fill();
@@ -448,7 +450,7 @@ export function DailyHome({
               value={volumePercent}
               aria-label="Volume speaker"
               onChange={(e) => onVolumeChange(Number(e.target.value))}
-              className="flex-1 accent-[#D4FF00] cursor-pointer"
+              className="flex-1 accent-[var(--accent)] cursor-pointer"
             />
             <span className="font-mono-num text-xs font-bold w-9 text-right">{volumePercent}%</span>
           </div>
@@ -572,7 +574,7 @@ export function DailyHome({
                 onClick={() => setTimerTabMode('countdown')}
                 className={`px-2.5 py-1 rounded-[5px] cursor-pointer transition-colors ${
                   timerTabMode === 'countdown'
-                    ? 'bg-[#D4FF00] text-[#0B0B0A] font-bold'
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] font-bold'
                     : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                 }`}
               >
@@ -583,7 +585,7 @@ export function DailyHome({
                 onClick={() => setTimerTabMode('reminder')}
                 className={`px-2.5 py-1 rounded-[5px] cursor-pointer transition-colors ${
                   timerTabMode === 'reminder'
-                    ? 'bg-[#D4FF00] text-[#0B0B0A] font-bold'
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] font-bold'
                     : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                 }`}
               >

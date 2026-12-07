@@ -25,6 +25,9 @@ const INITIAL_ISLAND_STATE: IslandStatePayload = {
   calmMode: false,
   autoHideIsland: true,
   islandPosition: 'top_center',
+  islandMonitorIndex: null,
+  accentTheme: 'lime',
+  hoverSensitivity: 'normal',
   cameraActive: false,
   isPaused: false,
   handDetected: false,
@@ -68,8 +71,12 @@ export function IslandWindowApp() {
   const [windowMode, setWindowMode] = useState<IslandWindowMode>('slim');
 
   useEffect(() => {
-    configureIslandWindow(windowMode, state.islandPosition);
-  }, [windowMode, state.islandPosition]);
+    configureIslandWindow(windowMode, state.islandPosition, state.islandMonitorIndex);
+  }, [windowMode, state.islandPosition, state.islandMonitorIndex]);
+
+  useEffect(() => {
+    document.documentElement.dataset.accent = state.accentTheme || 'lime';
+  }, [state.accentTheme]);
 
   useEffect(() => {
     document.documentElement.dataset.window = 'island';
@@ -140,6 +147,7 @@ export function IslandWindowApp() {
         calmMode={state.calmMode}
         autoHideIsland={state.autoHideIsland}
         islandPosition={state.islandPosition}
+        hoverSensitivity={state.hoverSensitivity}
         inStandaloneWindow={true}
         cameraActive={state.cameraActive}
         isPaused={state.isPaused}
@@ -215,6 +223,9 @@ export function IslandWindowApp() {
         onUpdateToolsState={(toolsState) => emitIslandAction({ type: 'update_tools_state', toolsState })}
         onToggleKeepAwake={() => emitIslandAction({ type: 'toggle_keep_awake' })}
         onToggleMute={() => emitIslandAction({ type: 'toggle_mute' })}
+        onSetVolume={(percent) => emitIslandAction({ type: 'set_volume', percent })}
+        onCaptureScreenshot={() => emitIslandAction({ type: 'capture_screenshot' })}
+        onWriteClipboard={(text) => emitIslandAction({ type: 'write_clipboard', text })}
         onPickScreenColor={async () => {
           await emitIslandAction({ type: 'pick_screen_color' });
           return null;

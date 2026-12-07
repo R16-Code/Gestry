@@ -10,6 +10,8 @@ interface ToolsViewProps {
   onUpdateToolsState: (next: ToolsWorkspaceState) => void;
   onToggleKeepAwake: () => void;
   onPickScreenColor: () => Promise<string | null>;
+  onWriteClipboard?: (text: string) => void;
+  onCaptureScreenshot?: () => void;
   onNotifyIsland: (label: string, tone?: IslandEvent['tone']) => void;
 }
 
@@ -29,9 +31,12 @@ export function ToolsView({
   onUpdateToolsState,
   onToggleKeepAwake,
   onPickScreenColor,
+  onWriteClipboard,
+  onCaptureScreenshot,
   onNotifyIsland,
 }: ToolsViewProps) {
   const [checkDraft, setCheckDraft] = useState('');
+  const [clipSearch, setClipSearch] = useState('');
   const [snipLabel, setSnipLabel] = useState('');
   const [snipContent, setSnipContent] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -40,7 +45,11 @@ export function ToolsView({
   const displayColor = livePickingColor ?? activeColor;
 
   const flashCopy = (id: string, text: string) => {
-    navigator.clipboard?.writeText(text).catch(() => {});
+    if (onWriteClipboard) {
+      onWriteClipboard(text);
+    } else {
+      navigator.clipboard?.writeText(text).catch(() => {});
+    }
     setCopiedId(id);
     window.setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1300);
   };
@@ -90,11 +99,22 @@ export function ToolsView({
 
   return (
     <div className="space-y-6">
-      <header className="pb-4 border-b border-[#22221E]">
-        <h1 className="text-xl font-bold tracking-tight">Tools Harian</h1>
-        <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-          Utilitas cepat yang tersimpan otomatis dan terhubung langsung ke Dynamic Island.
-        </p>
+      <header className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#22221E]">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight">Tools Harian</h1>
+          <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
+            Utilitas cepat yang tersimpan otomatis dan terhubung langsung ke Dynamic Island.
+          </p>
+        </div>
+        {onCaptureScreenshot && (
+          <button
+            type="button"
+            onClick={onCaptureScreenshot}
+            className="brutal-btn-accent min-h-[34px] px-3.5 py-1.5 rounded-[6px] text-xs font-extrabold cursor-pointer shrink-0"
+          >
+            Screenshot ke Shelf
+          </button>
+        )}
       </header>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
@@ -169,7 +189,7 @@ export function ToolsView({
                           ),
                         })
                       }
-                      className="w-3.5 h-3.5 accent-[#D4FF00] shrink-0"
+                      className="w-3.5 h-3.5 accent-[var(--accent)] shrink-0"
                     />
                     <span className={`truncate ${item.done ? 'line-through text-[#6D695F]' : ''}`}>
                       {item.text}
@@ -317,7 +337,7 @@ export function ToolsView({
               <div className="flex items-center gap-2">
                 <span className="font-mono-num text-sm font-bold">{displayColor}</span>
                 {livePickingColor ? (
-                  <span className="font-mono-num text-[10px] font-bold text-[#D4FF00]">
+                  <span className="font-mono-num text-[10px] font-bold text-[var(--accent)]">
                     LIVE PREVIEW · KLIK KIRI
                   </span>
                 ) : (
@@ -415,6 +435,177 @@ export function ToolsView({
               tone="good"
             />
           </div>
+        </section>
+
+        {/* 5. Win32 Clipboard History */}
+        <section className="brutal-panel p-5 flex flex-col gap-3.5 lg:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-[6px] bg-[#1B1B18] border border-[#2C2C27] flex items-center justify-center text-[var(--accent)] shrink-0">
+                <ClipboardIcon className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold tracking-tight">Riwayat Clipboard</h2>
+                <p className="text-xs text-[var(--ink-muted)]">
+                  Mencatat otomatis hingga 20 teks terakhir yang Anda salin di Windows
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateToolsState({
+                    ...toolsState,
+                    clipboardPaused: !toolsState.clipboardPaused,
+                  })
+                }
+                className={`min-h-[30px] px-3 rounded-[6px] border text-xs font-semibold cursor-pointer ${
+                  toolsState.clipboardPaused
+                    ? 'border-[var(--warn)]/60 bg-[var(--warn-soft)] text-[var(--warn)]'
+                    : 'border-[var(--good)]/50 bg-[var(--good-soft)] text-[var(--good)]'
+                }`}
+              >
+                {toolsState.clipboardPaused ? 'Pencatatan Dijeda' : 'Mencatat Aktif'}
+              </button>
+              {toolsState.clipboardHistory.some((c) => !c.pinned) && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateToolsState({
+                      ...toolsState,
+                      clipboardHistory: toolsState.clipboardHistory.filter((c) => c.pinned),
+                    })
+                  }
+                  className="brutal-btn min-h-[30px] px-3 rounded-[6px] hover:border-[var(--danger)] hover:text-[var(--danger)] text-xs font-semibold cursor-pointer"
+                >
+                  Bersihkan (Non-Pin)
+                </button>
+              )}
+            </div>
+          </div>
+
+          <input
+            type="text"
+            value={clipSearch}
+            onChange={(e) => setClipSearch(e.target.value)}
+            placeholder="Cari di riwayat clipboard..."
+            className="w-full rounded-[6px] border border-[#32322C] focus:border-[var(--accent)] bg-[#0B0B0A] px-3 py-1.5 text-xs text-[var(--ink)] placeholder:text-[#6D695F]"
+          />
+
+          {(() => {
+            const q = clipSearch.trim().toLowerCase();
+            const entries = [...toolsState.clipboardHistory]
+              .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt)
+              .filter((entry) => !q || entry.text.toLowerCase().includes(q));
+
+            if (entries.length === 0) {
+              return (
+                <div className="rounded-[8px] border border-dashed border-[#2A2A25] bg-[#0B0B0A]/60 p-6 text-center">
+                  <p className="text-xs text-[var(--ink-muted)]">
+                    {toolsState.clipboardHistory.length === 0
+                      ? 'Belum ada riwayat salin. Coba salin teks apa saja di Windows.'
+                      : 'Tidak ada item yang cocok dengan pencarian Anda.'}
+                  </p>
+                </div>
+              );
+            }
+
+            return (
+              <ul className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                {entries.map((entry) => {
+                  const copied = copiedId === entry.id;
+                  return (
+                    <li
+                      key={entry.id}
+                      className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-[6px] border border-[#262622] bg-[#0B0B0A] text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="font-mono-num text-[11px] text-[var(--ink)] truncate">
+                          {entry.text.replace(/\s+/g, ' ')}
+                        </p>
+                        <p className="font-mono-num text-[10px] text-[var(--ink-muted)] mt-0.5">
+                          {new Date(entry.createdAt).toLocaleTimeString('id-ID', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                          {entry.pinned ? ' · Disematkan' : ''}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateToolsState({
+                              ...toolsState,
+                              clipboardHistory: toolsState.clipboardHistory.map((item) =>
+                                item.id === entry.id ? { ...item, pinned: !item.pinned } : item
+                              ),
+                            })
+                          }
+                          className={`min-h-[28px] px-2 rounded-[5px] border font-mono-num text-[10px] font-bold cursor-pointer ${
+                            entry.pinned
+                              ? 'border-[var(--accent)] bg-[#1C1C16] text-[var(--accent)]'
+                              : 'border-[#32322C] bg-[#141412] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                          }`}
+                        >
+                          {entry.pinned ? 'Pinned' : 'Pin'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            flashCopy(entry.id, entry.text);
+                            onNotifyIsland('CLIPBOARD DISALIN', 'good');
+                          }}
+                          className="brutal-btn min-h-[28px] px-2.5 rounded-[5px] text-[11px] font-semibold cursor-pointer"
+                        >
+                          {copied ? '✓ Tersalin' : 'Salin'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateToolsState({
+                              ...toolsState,
+                              snippets: [
+                                {
+                                  id: `snp-${Date.now().toString(36)}`,
+                                  label: entry.text.trim().slice(0, 20),
+                                  content: entry.text,
+                                },
+                                ...toolsState.snippets.filter((s) => s.content !== entry.text),
+                              ].slice(0, 20),
+                            });
+                            onNotifyIsland('DISIMPAN KE SNIPPET', 'volt');
+                          }}
+                          title="Promosikan ke Quick Snippets"
+                          className="brutal-btn min-h-[28px] px-2 rounded-[5px] text-[10px] font-semibold cursor-pointer"
+                        >
+                          + Snippet
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Hapus riwayat"
+                          onClick={() =>
+                            onUpdateToolsState({
+                              ...toolsState,
+                              clipboardHistory: toolsState.clipboardHistory.filter(
+                                (item) => item.id !== entry.id
+                              ),
+                            })
+                          }
+                          className="text-[var(--ink-muted)] hover:text-[var(--danger)] cursor-pointer p-1"
+                        >
+                          <TrashIcon className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            );
+          })()}
         </section>
       </div>
     </div>

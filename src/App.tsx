@@ -34,6 +34,8 @@ import {
   playGestureChime,
   playPeekAlertChime,
 } from './core/soundSynth';
+import { createThumbnailDataUrl } from './core/thumbnail';
+import { checkForGitHubUpdate, loadCachedUpdateCheck, type UpdateCheckResult } from './core/updater';
 import {
   clearAllLogs,
   createEmptyDailyLog,
@@ -63,6 +65,7 @@ import type {
   GestureHoldPreview,
   GestureType,
   IslandEvent,
+  MonitorInfo,
   ShelfItem,
   SpotifyTrack,
   SystemStatusSummary,
@@ -72,9 +75,11 @@ import type {
 } from './core/types';
 import { VisionEngine } from './core/visionEngine';
 import {
+  captureScreenshotToShelf,
   controlWindowsMedia,
   copyFileToClipboard,
   emitIslandState,
+  getClipboardUpdate,
   getKeepAwake,
   getWindowsMediaSession,
   getWindowsSystemPulse,
@@ -84,15 +89,18 @@ import {
   launchAppTarget,
   launchWorkspaceRoutine,
   listInstalledApps,
+  listMonitors,
   listenColorHover,
   listenIslandAction,
   listenIslandReady,
   openExternalTarget,
   pickScreenColor,
   scrollWindowsOS,
+  setIslandFullscreenHidden,
   setKeepAwake,
   setWindowsVolume,
   toggleWindowsMute,
+  writeClipboardText,
   type InstalledApp,
   type IslandStatePayload,
   type WindowsMediaInfo,
@@ -164,6 +172,9 @@ export default function App() {
   const [peekCurtainOpen, setPeekCurtainOpen] = useState(false);
   const [peekIsSimulation, setPeekIsSimulation] = useState(false);
   const [installedApps, setInstalledApps] = useState<InstalledApp[]>([]);
+  const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(() => loadCachedUpdateCheck());
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [focusDistracted, setFocusDistracted] = useState(false);
 
   // Focus Timer
@@ -270,6 +281,10 @@ export default function App() {
   }, [settings]);
 
   useEffect(() => {
+    document.documentElement.dataset.accent = settings.accentTheme || 'lime';
+  }, [settings.accentTheme]);
+
+  useEffect(() => {
     saveTodayLog(todayLog);
   }, [todayLog]);
 
@@ -286,6 +301,16 @@ export default function App() {
   const colorPickerBusyRef = useRef(false);
   const keepAwakeEnabledRef = useRef(keepAwakeEnabled);
   keepAwakeEnabledRef.current = keepAwakeEnabled;
+  const fullscreenHiddenRef = useRef(false);
+  const lastClipSeqRef = useRef(0);
+  const screenshotBusyRef = useRef(false);
+
+  useEffect(() => {
+    if (inTauri && !settings.hideOnFullscreen && fullscreenHiddenRef.current) {
+      fullscreenHiddenRef.current = false;
+      setIslandFullscreenHidden(false);
+    }
+  }, [inTauri, settings.hideOnFullscreen]);
 
   useEffect(() => {
     return () => {
@@ -394,6 +419,103 @@ export default function App() {
     }
   }, [inTauri, pushIslandEvent]);
 
+  const refreshMonitors = useCallback(() => {
+    if (!inTauri) return;
+    listMonitors().then(setMonitors);
+  }, [inTauri]);
+
+  const handleCheckUpdate = useCallback(
+    async (force = true) => {
+      setCheckingUpdate(true);
+      const res = await checkForGitHubUpdate(force);
+      setUpdateInfo(res);
+      setCheckingUpdate(false);
+      if (res.status === 'update_available' && res.latestVersion) {
+        pushIslandEvent(`UPDATE TERSEDIA · v${res.latestVersion}`, 'volt', 4500);
+      } else if (force && res.status === 'up_to_date') {
+        pushIslandEvent('GESTRY SUDAH VERSI TERBARU', 'good', 2600);
+      }
+    },
+    [pushIslandEvent]
+  );
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      checkForGitHubUpdate(false).then((res) => {
+        setUpdateInfo(res);
+        if (res.status === 'update_available' && res.latestVersion) {
+          pushIslandEvent(`UPDATE TERSEDIA · v${res.latestVersion}`, 'volt', 4500);
+        }
+      });
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [pushIslandEvent]);
+
+  const handleWriteClipboardText = useCallback(
+    async (text: string) => {
+      if (inTauri) {
+        const seq = await writeClipboardText(text);
+        if (typeof seq === 'number' && seq > 0) {
+          lastClipSeqRef.current = seq;
+          return;
+        }
+      }
+      navigator.clipboard?.writeText(text).catch(() => {});
+    },
+    [inTauri]
+  );
+
+  const handleCaptureScreenshot = useCallback(async () => {
+    if (!inTauri) {
+      pushIslandEvent('CAPTURE HANYA DI APLIKASI DESKTOP', 'warn', 2400);
+      return;
+    }
+    if (screenshotBusyRef.current) return;
+    screenshotBusyRef.current = true;
+    try {
+      const info = await captureScreenshotToShelf(settingsRef.current.islandMonitorIndex);
+      if (!info) {
+        pushIslandEvent('GAGAL MENANGKAP LAYAR', 'danger', 2600);
+        return;
+      }
+      const previewUrl =
+        info.isImage && info.previewDataUrl
+          ? await createThumbnailDataUrl(info.previewDataUrl)
+          : undefined;
+      setShelfItems((prev) =>
+        [
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            kind: 'image' as const,
+            title: info.name,
+            content: info.path,
+            filePath: info.path,
+            previewUrl,
+            sizeLabel: info.sizeLabel,
+            createdAt: Date.now(),
+          },
+          ...prev,
+        ].slice(0, 12)
+      );
+      if (settingsRef.current.soundEnabled) playGestureChime();
+      setTodayLog((prev) => ({
+        ...prev,
+        recentActions: [
+          {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            title: 'Quick Capture',
+            detail: `Screenshot disimpan ke Shelf (${info.name})`,
+            timestamp: Date.now(),
+          },
+          ...prev.recentActions,
+        ].slice(0, 20),
+      }));
+      pushIslandEvent('SCREENSHOT MASUK SHELF', 'good', 3000);
+    } finally {
+      screenshotBusyRef.current = false;
+    }
+  }, [inTauri, pushIslandEvent]);
+
   const handlePickScreenColor = useCallback(async (): Promise<string | null> => {
     if (colorPickerBusyRef.current) return null;
     colorPickerBusyRef.current = true;
@@ -457,10 +579,52 @@ export default function App() {
     listInstalledApps().then((apps) => {
       if (alive) setInstalledApps(apps);
     });
+    listMonitors().then((list) => {
+      if (alive) setMonitors(list);
+    });
 
     const pollPulse = async () => {
       const pulse = await getWindowsSystemPulse();
       if (!alive || !pulse) return;
+
+      const wantHide = Boolean(settingsRef.current.hideOnFullscreen && pulse.isFullscreenApp);
+      if (wantHide !== fullscreenHiddenRef.current) {
+        fullscreenHiddenRef.current = wantHide;
+        setIslandFullscreenHidden(wantHide);
+      }
+
+      const clipUpd = await getClipboardUpdate(lastClipSeqRef.current);
+      if (!alive) return;
+      if (clipUpd && clipUpd.seq !== lastClipSeqRef.current) {
+        const isFirstSeed = lastClipSeqRef.current === 0;
+        lastClipSeqRef.current = clipUpd.seq;
+        const trimmed = clipUpd.text.trim();
+        if (
+          trimmed &&
+          (!isFirstSeed || toolsStateRef.current.clipboardHistory.length === 0) &&
+          !toolsStateRef.current.clipboardPaused
+        ) {
+          setToolsState((prev) => {
+            const existing = prev.clipboardHistory.find((e) => e.text === clipUpd.text);
+            const entry = existing
+              ? { ...existing, createdAt: Date.now() }
+              : {
+                  id: `clip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+                  text: clipUpd.text,
+                  pinned: false,
+                  createdAt: Date.now(),
+                };
+            const rest = prev.clipboardHistory.filter((e) => e.text !== clipUpd.text);
+            const merged = [entry, ...rest];
+            const pinned = merged.filter((e) => e.pinned);
+            const unpinned = merged.filter((e) => !e.pinned);
+            return {
+              ...prev,
+              clipboardHistory: [...pinned, ...unpinned].slice(0, 20),
+            };
+          });
+        }
+      }
 
       setSystemStatus({
         batteryPercent: pulse.batteryPercent ?? null,
@@ -723,6 +887,7 @@ export default function App() {
       prevOsVolumeRef.current = clamped;
       setVolumePercent(clamped);
       setVolumeOverlay(clamped);
+      setSystemStatus((prev) => ({ ...prev, volumePercent: clamped }));
 
       if (inTauri) {
         const now = Date.now();
@@ -1457,6 +1622,9 @@ export default function App() {
     calmMode: settings.calmEyesMode,
     autoHideIsland: settings.autoHideIsland,
     islandPosition: settings.islandPosition,
+    islandMonitorIndex: settings.islandMonitorIndex,
+    accentTheme: settings.accentTheme,
+    hoverSensitivity: settings.hoverSensitivity,
     cameraActive: cameraStatus === 'ready',
     isPaused,
     handDetected,
@@ -1517,6 +1685,9 @@ export default function App() {
     onUpdateToolsState: (next: ToolsWorkspaceState) => void;
     onToggleKeepAwake: () => void;
     onToggleMute: () => void;
+    onSetVolume: (percent: number) => void;
+    onCaptureScreenshot: () => void;
+    onWriteClipboard: (text: string) => void;
     onPickScreenColor: () => Promise<string | null>;
     onNotifyIsland: (label: string, tone?: IslandEvent['tone']) => void;
   } | null>(null);
@@ -1547,6 +1718,9 @@ export default function App() {
     onUpdateToolsState: (next) => setToolsState(next),
     onToggleKeepAwake: handleToggleKeepAwake,
     onToggleMute: handleToggleMute,
+    onSetVolume: applyVolume,
+    onCaptureScreenshot: handleCaptureScreenshot,
+    onWriteClipboard: handleWriteClipboardText,
     onPickScreenColor: handlePickScreenColor,
     onNotifyIsland: (label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200),
   };
@@ -1642,6 +1816,15 @@ export default function App() {
         case 'toggle_mute':
           h.onToggleMute();
           break;
+        case 'set_volume':
+          h.onSetVolume(action.percent);
+          break;
+        case 'capture_screenshot':
+          h.onCaptureScreenshot();
+          break;
+        case 'write_clipboard':
+          h.onWriteClipboard(action.text);
+          break;
         case 'pick_screen_color':
           h.onPickScreenColor();
           break;
@@ -1715,6 +1898,7 @@ export default function App() {
           calmMode={settings.calmEyesMode}
           autoHideIsland={settings.autoHideIsland}
           islandPosition={settings.islandPosition}
+          hoverSensitivity={settings.hoverSensitivity}
           cameraActive={cameraStatus === 'ready'}
           isPaused={isPaused}
           handDetected={handDetected}
@@ -1769,6 +1953,9 @@ export default function App() {
           onUpdateToolsState={setToolsState}
           onToggleKeepAwake={handleToggleKeepAwake}
           onToggleMute={handleToggleMute}
+          onSetVolume={applyVolume}
+          onCaptureScreenshot={inTauri ? handleCaptureScreenshot : undefined}
+          onWriteClipboard={handleWriteClipboardText}
           onPickScreenColor={handlePickScreenColor}
           onNotifyIsland={(label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200)}
         />
@@ -1839,12 +2026,20 @@ export default function App() {
                           aria-current={active ? 'page' : undefined}
                           className={`flex items-center gap-2.5 min-h-[36px] px-3 py-2 rounded-[6px] text-xs font-semibold cursor-pointer transition-colors ${
                             active
-                              ? 'bg-[#D4FF00] text-[#0B0B0A] font-bold'
+                              ? 'bg-[var(--accent)] text-[var(--accent-ink)] font-bold'
                               : 'bg-transparent text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[#181815]'
                           }`}
                         >
                           <Icon className="w-4 h-4 shrink-0" />
-                          <span className="truncate">{label}</span>
+                          <span className="truncate flex-1 text-left">{label}</span>
+                          {id === 'settings' && updateInfo?.status === 'update_available' && (
+                            <span
+                              aria-label="Pembaruan tersedia"
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                active ? 'bg-[var(--accent-ink)]' : 'bg-[var(--accent)]'
+                              }`}
+                            />
+                          )}
                         </button>
                       );
                     })}
@@ -1999,6 +2194,8 @@ export default function App() {
                 onUpdateToolsState={setToolsState}
                 onToggleKeepAwake={handleToggleKeepAwake}
                 onPickScreenColor={handlePickScreenColor}
+                onWriteClipboard={handleWriteClipboardText}
+                onCaptureScreenshot={inTauri ? handleCaptureScreenshot : undefined}
                 onNotifyIsland={(label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200)}
               />
             )}
@@ -2047,6 +2244,9 @@ export default function App() {
                 settings={settings}
                 todayLog={todayLog}
                 previewMood={previewMood}
+                monitors={monitors}
+                updateInfo={updateInfo}
+                checkingUpdate={checkingUpdate}
                 onUpdateSettings={updateSettings}
                 onResetLogs={() => {
                   clearAllLogs();
@@ -2055,6 +2255,9 @@ export default function App() {
                 onSimulatePeek={handleSimulatePeek}
                 onPreviewMood={setPreviewMood}
                 onTriggerIslandEvent={pushIslandEvent}
+                onRefreshMonitors={refreshMonitors}
+                onCheckUpdate={() => handleCheckUpdate(true)}
+                onOpenDownloadUrl={(url) => openExternalTarget(url)}
                 onOpenOnboarding={() => setShowOnboarding(true)}
               />
             )}

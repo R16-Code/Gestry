@@ -5,11 +5,14 @@ import {
   makeRoutineActionId,
 } from './actions';
 import type {
+  AccentThemeId,
   ChecklistItem,
+  ClipboardEntry,
   ClockReminder,
   DailyActionId,
   DailyLog,
   GestureType,
+  HoverSensitivity,
   IslandPosition,
   QuickSnippet,
   ShelfItem,
@@ -73,7 +76,11 @@ export const DEFAULT_SETTINGS: UserSettings = {
   soundEnabled: true,
   calmEyesMode: false,
   autoHideIsland: true,
+  hideOnFullscreen: true,
   islandPosition: 'top_center',
+  islandMonitorIndex: null,
+  accentTheme: 'lime',
+  hoverSensitivity: 'normal',
   airGestureEnabled: true,
   pinchVolumeEnabled: true,
   peekGuardEnabled: false,
@@ -156,6 +163,34 @@ export function loadSettings(): UserSettings {
         ? rawPos
         : DEFAULT_SETTINGS.islandPosition;
 
+    const rawAccent = parsed.accentTheme;
+    const accentTheme: AccentThemeId =
+      rawAccent === 'lime' ||
+      rawAccent === 'cyan' ||
+      rawAccent === 'amber' ||
+      rawAccent === 'rose' ||
+      rawAccent === 'white'
+        ? rawAccent
+        : DEFAULT_SETTINGS.accentTheme;
+
+    const rawHover = parsed.hoverSensitivity;
+    const hoverSensitivity: HoverSensitivity =
+      rawHover === 'fast' || rawHover === 'normal' || rawHover === 'relaxed'
+        ? rawHover
+        : DEFAULT_SETTINGS.hoverSensitivity;
+
+    const islandMonitorIndex =
+      typeof parsed.islandMonitorIndex === 'number' &&
+      Number.isInteger(parsed.islandMonitorIndex) &&
+      parsed.islandMonitorIndex >= 0
+        ? parsed.islandMonitorIndex
+        : null;
+
+    const hideOnFullscreen =
+      typeof parsed.hideOnFullscreen === 'boolean'
+        ? parsed.hideOnFullscreen
+        : DEFAULT_SETTINGS.hideOnFullscreen;
+
     const mergedAi = {
       ...DEFAULT_SETTINGS.aiConfig,
       ...(parsed.aiConfig ?? {}),
@@ -177,7 +212,11 @@ export function loadSettings(): UserSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      hideOnFullscreen,
       islandPosition,
+      islandMonitorIndex,
+      accentTheme,
+      hoverSensitivity,
       routines,
       distractionKeywords,
       gestureBindings: sanitizedBindings,
@@ -255,6 +294,8 @@ export const DEFAULT_TOOLS_STATE: ToolsWorkspaceState = {
   snippets: [],
   recentColors: [],
   reminders: [],
+  clipboardHistory: [],
+  clipboardPaused: false,
 };
 
 export function loadToolsState(): ToolsWorkspaceState {
@@ -299,12 +340,29 @@ export function loadToolsState(): ToolsWorkspaceState {
           .slice(0, 12)
       : [];
 
+    const clipboardHistory: ClipboardEntry[] = Array.isArray(parsed.clipboardHistory)
+      ? parsed.clipboardHistory
+          .filter(
+            (c): c is ClipboardEntry =>
+              Boolean(c && typeof c.id === 'string' && typeof c.text === 'string' && c.text.trim())
+          )
+          .map((c) => ({
+            id: c.id,
+            text: c.text.slice(0, 2000),
+            pinned: Boolean(c.pinned),
+            createdAt: typeof c.createdAt === 'number' ? c.createdAt : Date.now(),
+          }))
+          .slice(0, 20)
+      : [];
+
     return {
       scratchpad: typeof parsed.scratchpad === 'string' ? parsed.scratchpad : '',
       checklist,
       snippets,
       recentColors,
       reminders,
+      clipboardHistory,
+      clipboardPaused: Boolean(parsed.clipboardPaused),
     };
   } catch {
     return { ...DEFAULT_TOOLS_STATE };
@@ -319,6 +377,10 @@ export function saveToolsState(state: ToolsWorkspaceState): void {
       snippets: state.snippets.slice(0, 20),
       recentColors: state.recentColors.slice(0, 8),
       reminders: state.reminders.slice(0, 12),
+      clipboardHistory: (state.clipboardHistory ?? [])
+        .map((c) => ({ ...c, text: c.text.slice(0, 2000) }))
+        .slice(0, 20),
+      clipboardPaused: Boolean(state.clipboardPaused),
     };
     localStorage.setItem(KEYS.tools, JSON.stringify(capped));
   } catch {

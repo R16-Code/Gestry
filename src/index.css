@@ -11,6 +11,7 @@
   --accent: #d4ff00;
   --accent-ink: #0b0b0a;
   --accent-hover: #e2ff47;
+  --accent-rgb: 212, 255, 0;
   --danger: #ff4d2e;
   --danger-soft: #2e1510;
   --good: #39ff88;
@@ -18,6 +19,34 @@
   --warn: #ffb800;
   --warn-soft: #2b2109;
   --island-bg: #111110;
+}
+
+:root[data-accent="cyan"] {
+  --accent: #00e5ff;
+  --accent-hover: #5ceeff;
+  --accent-ink: #071216;
+  --accent-rgb: 0, 229, 255;
+}
+
+:root[data-accent="amber"] {
+  --accent: #ffb800;
+  --accent-hover: #ffca3a;
+  --accent-ink: #120d02;
+  --accent-rgb: 255, 184, 0;
+}
+
+:root[data-accent="rose"] {
+  --accent: #ff4d79;
+  --accent-hover: #ff7597;
+  --accent-ink: #14050a;
+  --accent-rgb: 255, 77, 121;
+}
+
+:root[data-accent="white"] {
+  --accent: #f5f2eb;
+  --accent-hover: #ffffff;
+  --accent-ink: #0b0b0a;
+  --accent-rgb: 245, 242, 235;
 }
 
 * {
@@ -180,10 +209,10 @@ body {
 @keyframes gestryStandbyGlow {
   0%,
   100% {
-    box-shadow: 4px 4px 0px #000000, 0 0 12px rgba(212, 255, 0, 0.08);
+    box-shadow: 4px 4px 0px #000000, 0 0 12px rgba(var(--accent-rgb), 0.08);
   }
   50% {
-    box-shadow: 4px 4px 0px #000000, 0 0 18px rgba(212, 255, 0, 0.22);
+    box-shadow: 4px 4px 0px #000000, 0 0 18px rgba(var(--accent-rgb), 0.22);
   }
 }
 

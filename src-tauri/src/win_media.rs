@@ -30,11 +30,19 @@ pub struct WindowsSystemPulse {
     pub ram_used_gb: Option<f32>,
     pub ram_total_gb: Option<f32>,
     pub cpu_percent: Option<u8>,
+    pub is_fullscreen_app: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipboardUpdate {
+    pub seq: u32,
+    pub text: String,
 }
 
 #[cfg(windows)]
 mod platform_impl {
-    use super::{WindowsMediaInfo, WindowsSystemPulse};
+    use super::{ClipboardUpdate, WindowsMediaInfo, WindowsSystemPulse};
     use std::sync::{
         atomic::{AtomicBool, Ordering},
         Mutex, OnceLock,
@@ -50,8 +58,11 @@ mod platform_impl {
         Storage::Streams::DataReader,
         Win32::{
             Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
-            Foundation::{BOOL, FILETIME, HWND, POINT},
-            Graphics::Gdi::{GetDC, GetPixel, ReleaseDC},
+            Foundation::{BOOL, FILETIME, HANDLE, HGLOBAL, HWND, POINT, RECT},
+            Graphics::Gdi::{
+                GetDC, GetMonitorInfoW, GetPixel, MonitorFromWindow, ReleaseDC, MONITORINFO,
+                MONITOR_DEFAULTTONEAREST,
+            },
             Media::Audio::{
                 eConsole, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator,
                 MMDeviceEnumerator,
@@ -60,12 +71,17 @@ mod platform_impl {
                 Com::{
                     CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
                 },
+                DataExchange::{
+                    CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
+                    IsClipboardFormatAvailable, OpenClipboard, SetClipboardData,
+                },
+                Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE},
                 Power::{
                     GetSystemPowerStatus, SetThreadExecutionState, ES_CONTINUOUS,
                     ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SYSTEM_POWER_STATUS,
                 },
                 SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
-                Threading::GetSystemTimes,
+                Threading::{GetCurrentProcessId, GetSystemTimes},
             },
             UI::{
                 Input::KeyboardAndMouse::{
@@ -73,8 +89,8 @@ mod platform_impl {
                     MOD_ALT, MOD_NOREPEAT, MOUSEEVENTF_WHEEL, MOUSEINPUT,
                 },
                 WindowsAndMessaging::{
-                    GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowTextW, MSG,
-                    WM_HOTKEY,
+                    GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowRect,
+                    GetWindowTextW, GetWindowThreadProcessId, MSG, WM_HOTKEY,
                 },
             },
         },
@@ -410,11 +426,65 @@ mod platform_impl {
         KEYWORDS.iter().any(|kw| lower.contains(kw))
     }
 
+    fn detect_fullscreen_app(hwnd: HWND) -> bool {
+        if hwnd.0.is_null() {
+            return false;
+        }
+        let mut pid = 0u32;
+        unsafe {
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        }
+        if pid != 0 && pid == unsafe { GetCurrentProcessId() } {
+            return false;
+        }
+
+        let mut class_buf = [0u16; 128];
+        let class_len = unsafe { GetClassNameW(hwnd, &mut class_buf) };
+        if class_len > 0 {
+            let class_name = String::from_utf16_lossy(&class_buf[..class_len as usize]);
+            if matches!(
+                class_name.as_str(),
+                "Progman"
+                    | "WorkerW"
+                    | "Shell_TrayWnd"
+                    | "Shell_SecondaryTrayWnd"
+                    | "Windows.UI.Core.CoreWindow"
+            ) {
+                return false;
+            }
+        }
+
+        let mut win_rect = RECT::default();
+        if unsafe { GetWindowRect(hwnd, &mut win_rect) }.is_err() {
+            return false;
+        }
+        let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+        if monitor.0.is_null() {
+            return false;
+        }
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !unsafe { GetMonitorInfoW(monitor, &mut mi) }.as_bool() {
+            return false;
+        }
+        let mon_rect = mi.rcMonitor;
+        let width = win_rect.right - win_rect.left;
+        let height = win_rect.bottom - win_rect.top;
+        width >= 640
+            && height >= 480
+            && win_rect.left <= mon_rect.left + 2
+            && win_rect.top <= mon_rect.top + 2
+            && win_rect.right >= mon_rect.right - 2
+            && win_rect.bottom >= mon_rect.bottom - 2
+    }
+
     pub fn get_system_pulse_sync() -> WindowsSystemPulse {
         ensure_com();
         let mut pulse = WindowsSystemPulse::default();
 
-        // 1. Foreground Window Title (Smart Focus Watchdog)
+        // 1. Foreground Window Title & Fullscreen Detection
         let hwnd = unsafe { GetForegroundWindow() };
         if !hwnd.0.is_null() {
             let mut buf = [0u16; 256];
@@ -422,6 +492,7 @@ mod platform_impl {
             if len > 0 {
                 pulse.active_window_title = String::from_utf16_lossy(&buf[..len as usize]);
             }
+            pulse.is_fullscreen_app = detect_fullscreen_app(hwnd);
         }
 
         // 2. Default Render Audio Device Friendly Name + Master Volume
@@ -642,11 +713,84 @@ mod platform_impl {
 
         Ok(None)
     }
+
+    struct ClipboardGuard;
+    impl Drop for ClipboardGuard {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = CloseClipboard();
+            }
+        }
+    }
+
+    pub fn read_clipboard_if_changed_sync(last_seq: u32) -> Option<ClipboardUpdate> {
+        const CF_UNICODETEXT: u32 = 13;
+        let seq = unsafe { GetClipboardSequenceNumber() };
+        if seq == 0 || seq == last_seq {
+            return None;
+        }
+        if unsafe { OpenClipboard(HWND::default()) }.is_err() {
+            return None;
+        }
+        let _guard = ClipboardGuard;
+        if unsafe { IsClipboardFormatAvailable(CF_UNICODETEXT) }.is_err() {
+            return None;
+        }
+        let Ok(handle) = (unsafe { GetClipboardData(CF_UNICODETEXT) }) else {
+            return None;
+        };
+        let ptr = unsafe { GlobalLock(HGLOBAL(handle.0)) } as *const u16;
+        if ptr.is_null() {
+            return None;
+        }
+        let mut units = Vec::new();
+        for idx in 0..4096usize {
+            let ch = unsafe { *ptr.add(idx) };
+            if ch == 0 {
+                break;
+            }
+            units.push(ch);
+        }
+        let _ = unsafe { GlobalUnlock(HGLOBAL(handle.0)) };
+        let text = String::from_utf16_lossy(&units);
+        if text.trim().is_empty() {
+            return None;
+        }
+        Some(ClipboardUpdate {
+            seq,
+            text: text.chars().take(2000).collect(),
+        })
+    }
+
+    pub fn write_clipboard_text_sync(text: &str) -> Result<u32, String> {
+        const CF_UNICODETEXT: u32 = 13;
+        let mut wide: Vec<u16> = text.encode_utf16().collect();
+        wide.push(0);
+        let bytes_len = wide.len() * std::mem::size_of::<u16>();
+
+        unsafe { OpenClipboard(HWND::default()) }.map_err(|e| e.to_string())?;
+        let _guard = ClipboardGuard;
+        unsafe { EmptyClipboard() }.map_err(|e| e.to_string())?;
+
+        let hmem = unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes_len) }.map_err(|e| e.to_string())?;
+        let ptr = unsafe { GlobalLock(hmem) } as *mut u16;
+        if ptr.is_null() {
+            return Err("Gagal mengunci memori clipboard".to_string());
+        }
+        unsafe {
+            std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
+            let _ = GlobalUnlock(hmem);
+        }
+        if unsafe { SetClipboardData(CF_UNICODETEXT, HANDLE(hmem.0)) }.is_err() {
+            return Err("Gagal menulis teks ke clipboard".to_string());
+        }
+        Ok(unsafe { GetClipboardSequenceNumber() })
+    }
 }
 
 #[cfg(not(windows))]
 mod platform_impl {
-    use super::{WindowsMediaInfo, WindowsSystemPulse};
+    use super::{ClipboardUpdate, WindowsMediaInfo, WindowsSystemPulse};
 
     pub fn get_media_session_sync() -> WindowsMediaInfo {
         WindowsMediaInfo::default()
@@ -689,10 +833,19 @@ mod platform_impl {
     pub fn pick_screen_color_sync<F: Fn(&str)>(_on_hover: F) -> Result<Option<String>, String> {
         Ok(None)
     }
+
+    pub fn read_clipboard_if_changed_sync(_last_seq: u32) -> Option<ClipboardUpdate> {
+        None
+    }
+
+    pub fn write_clipboard_text_sync(_text: &str) -> Result<u32, String> {
+        Err("Clipboard Win32 hanya tersedia di Windows".to_string())
+    }
 }
 
 pub use platform_impl::{
     control_media_sync, get_keep_awake_sync, get_media_session_sync, get_system_pulse_sync,
-    get_system_volume_sync, pick_screen_color_sync, scroll_os_sync, set_keep_awake_sync,
-    set_system_volume_sync, start_global_hotkey_listener, toggle_system_mute_sync,
+    get_system_volume_sync, pick_screen_color_sync, read_clipboard_if_changed_sync,
+    scroll_os_sync, set_keep_awake_sync, set_system_volume_sync, start_global_hotkey_listener,
+    toggle_system_mute_sync, write_clipboard_text_sync,
 };

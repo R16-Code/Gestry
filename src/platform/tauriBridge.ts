@@ -1,14 +1,17 @@
 import { invoke } from '@tauri-apps/api/core';
 import { emit, listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type {
+  AccentThemeId,
   AiChatMessage,
   AiProviderId,
   CompanionState,
   GestureEvent,
   GestureHoldPreview,
+  HoverSensitivity,
   IslandEvent,
   IslandPosition,
   IslandWindowMode,
+  MonitorInfo,
   ShelfItem,
   SpotifyTrack,
   SystemStatusSummary,
@@ -41,6 +44,12 @@ export interface WindowsSystemPulse {
   ramUsedGb: number | null;
   ramTotalGb: number | null;
   cpuPercent: number | null;
+  isFullscreenApp: boolean;
+}
+
+export interface ClipboardUpdate {
+  seq: number;
+  text: string;
 }
 
 export interface InstalledApp {
@@ -56,6 +65,9 @@ export interface IslandStatePayload {
   calmMode: boolean;
   autoHideIsland: boolean;
   islandPosition: IslandPosition;
+  islandMonitorIndex: number | null;
+  accentTheme: AccentThemeId;
+  hoverSensitivity: HoverSensitivity;
   cameraActive: boolean;
   isPaused: boolean;
   handDetected: boolean;
@@ -125,6 +137,9 @@ export type IslandActionMessage =
   | { type: 'update_tools_state'; toolsState: ToolsWorkspaceState }
   | { type: 'toggle_keep_awake' }
   | { type: 'toggle_mute' }
+  | { type: 'set_volume'; percent: number }
+  | { type: 'capture_screenshot' }
+  | { type: 'write_clipboard'; text: string }
   | { type: 'pick_screen_color' }
   | { type: 'notify_island'; label: string; tone?: IslandEvent['tone'] };
 
@@ -218,13 +233,36 @@ export async function resizeIslandWindow(expanded: boolean): Promise<void> {
 
 export async function configureIslandWindow(
   mode: IslandWindowMode,
-  position: IslandPosition
+  position: IslandPosition,
+  monitorIndex?: number | null
 ): Promise<void> {
   if (!isTauriRuntime()) return;
   try {
-    await invoke<void>('configure_island_window', { mode, position });
+    await invoke<void>('configure_island_window', {
+      mode,
+      position,
+      monitorIndex: monitorIndex ?? null,
+    });
   } catch {
     // Ignore resize error outside Tauri
+  }
+}
+
+export async function listMonitors(): Promise<MonitorInfo[]> {
+  if (!isTauriRuntime()) return [];
+  try {
+    return await invoke<MonitorInfo[]>('list_monitors');
+  } catch {
+    return [];
+  }
+}
+
+export async function setIslandFullscreenHidden(hidden: boolean): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    await invoke<void>('set_island_fullscreen_hidden', { hidden });
+  } catch {
+    // Ignore
   }
 }
 
@@ -441,4 +479,35 @@ export async function listenColorHover(
 ): Promise<UnlistenFn> {
   if (!isTauriRuntime()) return () => {};
   return listen<string | null>('gestry://color-hover', (evt) => handler(evt.payload ?? null));
+}
+
+export async function getClipboardUpdate(lastSeq: number): Promise<ClipboardUpdate | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<ClipboardUpdate | null>('get_clipboard_update', { lastSeq });
+  } catch {
+    return null;
+  }
+}
+
+export async function writeClipboardText(text: string): Promise<number | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<number>('write_clipboard_text', { text });
+  } catch {
+    return null;
+  }
+}
+
+export async function captureScreenshotToShelf(
+  monitorIndex?: number | null
+): Promise<DroppedFileInfo | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<DroppedFileInfo>('capture_screenshot_to_shelf', {
+      monitorIndex: monitorIndex ?? null,
+    });
+  } catch {
+    return null;
+  }
 }
