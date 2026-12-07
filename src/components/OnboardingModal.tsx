@@ -141,7 +141,7 @@ export function OnboardingModal({
               <li className="flex items-start gap-2.5 rounded-[8px] border border-[#22221E] bg-[#0B0B0A]/60 px-3 py-2.5">
                 <span className="font-mono-num font-bold text-[var(--accent)] shrink-0">03</span>
                 <span>
-                  Tekan <kbd className="font-mono-num px-1.5 py-0.5 rounded bg-[#1B1B18] border border-[#32322C] text-[var(--ink)]">Alt + G</kbd> kapan saja untuk menyembunyikan atau memunculkan kapsul.
+                  Tekan <kbd className="font-mono-num px-1.5 py-0.5 rounded bg-[#1B1B18] border border-[#32322C] text-[var(--ink)]">Alt + G</kbd> kapan saja untuk sembunyikan atau tampilkan kapsul saat presentasi, nonton layar penuh, atau main game.
                 </span>
               </li>
             </ul>
@@ -164,7 +164,7 @@ export function OnboardingModal({
                       onClick={() => onChangeIslandPosition(pos.id)}
                       className={`min-h-[34px] px-2.5 py-1.5 rounded-[6px] border text-xs font-bold cursor-pointer transition-colors ${
                         selected
-                          ? 'bg-[var(--accent)] text-[#0B0B0A] border-[var(--accent)]'
+                          ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
                           : 'bg-[#0B0B0A] border-[#2E2E29] hover:border-[#4A4940] text-[var(--ink-muted)] hover:text-[var(--ink)]'
                       }`}
                     >
@@ -279,9 +279,9 @@ export function OnboardingModal({
                   <SparkIcon className="w-4 h-4" />
                 </div>
                 <div>
-                  <p className="font-bold text-sm">Asisten AI &amp; Tools Harian</p>
+                  <p className="font-bold text-sm">Asisten AI, Monitor &amp; Tools Harian</p>
                   <p className="text-[var(--ink-muted)] mt-0.5 leading-relaxed">
-                    Hitung cepat, cuaca real-time, Catatan Kilat, Quick Snippets, Screen Color Picker, dan Keep Awake.
+                    Monitor RAM/CPU &amp; audio, Riwayat Clipboard, Quick Capture ke Shelf, Color Picker, Keep Awake, serta pilihan tema aksen.
                   </p>
                 </div>
               </div>

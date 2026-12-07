@@ -30,7 +30,6 @@ pub struct WindowsSystemPulse {
     pub ram_used_gb: Option<f32>,
     pub ram_total_gb: Option<f32>,
     pub cpu_percent: Option<u8>,
-    pub is_fullscreen_app: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -58,11 +57,8 @@ mod platform_impl {
         Storage::Streams::DataReader,
         Win32::{
             Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
-            Foundation::{BOOL, FILETIME, HANDLE, HGLOBAL, HWND, POINT, RECT},
-            Graphics::Gdi::{
-                GetDC, GetMonitorInfoW, GetPixel, MonitorFromWindow, ReleaseDC, MONITORINFO,
-                MONITOR_DEFAULTTONEAREST,
-            },
+            Foundation::{BOOL, FILETIME, HANDLE, HGLOBAL, HWND, POINT},
+            Graphics::Gdi::{GetDC, GetPixel, ReleaseDC},
             Media::Audio::{
                 eConsole, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator,
                 MMDeviceEnumerator,
@@ -81,7 +77,7 @@ mod platform_impl {
                     ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SYSTEM_POWER_STATUS,
                 },
                 SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
-                Threading::{GetCurrentProcessId, GetSystemTimes},
+                Threading::GetSystemTimes,
             },
             UI::{
                 Input::KeyboardAndMouse::{
@@ -89,8 +85,8 @@ mod platform_impl {
                     MOD_ALT, MOD_NOREPEAT, MOUSEEVENTF_WHEEL, MOUSEINPUT,
                 },
                 WindowsAndMessaging::{
-                    GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowRect,
-                    GetWindowTextW, GetWindowThreadProcessId, MSG, WM_HOTKEY,
+                    GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowTextW, MSG,
+                    WM_HOTKEY,
                 },
             },
         },
@@ -426,65 +422,11 @@ mod platform_impl {
         KEYWORDS.iter().any(|kw| lower.contains(kw))
     }
 
-    fn detect_fullscreen_app(hwnd: HWND) -> bool {
-        if hwnd.0.is_null() {
-            return false;
-        }
-        let mut pid = 0u32;
-        unsafe {
-            GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        }
-        if pid != 0 && pid == unsafe { GetCurrentProcessId() } {
-            return false;
-        }
-
-        let mut class_buf = [0u16; 128];
-        let class_len = unsafe { GetClassNameW(hwnd, &mut class_buf) };
-        if class_len > 0 {
-            let class_name = String::from_utf16_lossy(&class_buf[..class_len as usize]);
-            if matches!(
-                class_name.as_str(),
-                "Progman"
-                    | "WorkerW"
-                    | "Shell_TrayWnd"
-                    | "Shell_SecondaryTrayWnd"
-                    | "Windows.UI.Core.CoreWindow"
-            ) {
-                return false;
-            }
-        }
-
-        let mut win_rect = RECT::default();
-        if unsafe { GetWindowRect(hwnd, &mut win_rect) }.is_err() {
-            return false;
-        }
-        let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
-        if monitor.0.is_null() {
-            return false;
-        }
-        let mut mi = MONITORINFO {
-            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
-            ..Default::default()
-        };
-        if !unsafe { GetMonitorInfoW(monitor, &mut mi) }.as_bool() {
-            return false;
-        }
-        let mon_rect = mi.rcMonitor;
-        let width = win_rect.right - win_rect.left;
-        let height = win_rect.bottom - win_rect.top;
-        width >= 640
-            && height >= 480
-            && win_rect.left <= mon_rect.left + 2
-            && win_rect.top <= mon_rect.top + 2
-            && win_rect.right >= mon_rect.right - 2
-            && win_rect.bottom >= mon_rect.bottom - 2
-    }
-
     pub fn get_system_pulse_sync() -> WindowsSystemPulse {
         ensure_com();
         let mut pulse = WindowsSystemPulse::default();
 
-        // 1. Foreground Window Title & Fullscreen Detection
+        // 1. Foreground Window Title (Smart Focus Watchdog)
         let hwnd = unsafe { GetForegroundWindow() };
         if !hwnd.0.is_null() {
             let mut buf = [0u16; 256];
@@ -492,7 +434,6 @@ mod platform_impl {
             if len > 0 {
                 pulse.active_window_title = String::from_utf16_lossy(&buf[..len as usize]);
             }
-            pulse.is_fullscreen_app = detect_fullscreen_app(hwnd);
         }
 
         // 2. Default Render Audio Device Friendly Name + Master Volume

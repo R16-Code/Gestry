@@ -131,6 +131,7 @@ interface DynamicIslandProps {
   onExpandedChange?: (expanded: boolean) => void;
   onWindowModeChange?: (mode: IslandWindowMode) => void;
   onOpenDashboard?: () => void;
+  onHideIsland?: () => void;
 }
 
 function formatClock(sec: number): string {
@@ -218,6 +219,7 @@ export function DynamicIsland({
   onExpandedChange,
   onWindowModeChange,
   onOpenDashboard,
+  onHideIsland,
 }: DynamicIslandProps) {
   const [expanded, setExpanded] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('main');
@@ -253,6 +255,8 @@ export function DynamicIsland({
   });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const aiListRef = useRef<HTMLDivElement | null>(null);
+  const shellRef = useRef<HTMLDivElement | null>(null);
+  const pickingFileRef = useRef(false);
 
   useEffect(() => {
     const syncClock = () => {
@@ -306,6 +310,44 @@ export function DynamicIsland({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [expanded]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    let pickResetTimer: number | null = null;
+    const onFocusBack = () => {
+      if (!pickingFileRef.current) return;
+      pickResetTimer = window.setTimeout(() => {
+        pickingFileRef.current = false;
+      }, 250);
+    };
+    window.addEventListener('focus', onFocusBack);
+
+    if (inStandaloneWindow) {
+      const onBlur = () => {
+        if (pickingFileRef.current) return;
+        setExpanded(false);
+      };
+      window.addEventListener('blur', onBlur);
+      return () => {
+        window.removeEventListener('focus', onFocusBack);
+        window.removeEventListener('blur', onBlur);
+        if (pickResetTimer !== null) window.clearTimeout(pickResetTimer);
+      };
+    }
+
+    const onDocMouseDown = (e: MouseEvent) => {
+      if (pickingFileRef.current) return;
+      if (shellRef.current && !shellRef.current.contains(e.target as Node)) {
+        setExpanded(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocMouseDown);
+    return () => {
+      window.removeEventListener('focus', onFocusBack);
+      document.removeEventListener('mousedown', onDocMouseDown);
+      if (pickResetTimer !== null) window.clearTimeout(pickResetTimer);
+    };
+  }, [expanded, inStandaloneWindow]);
 
   const showGestureBanner = Boolean(lastGesture);
   const showHoldProgress = Boolean(holdPreview.type && holdPreview.progress > 0);
@@ -550,6 +592,7 @@ export function DynamicIsland({
   };
 
   const handlePickFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    pickingFileRef.current = false;
     const files = Array.from(e.target.files ?? []);
     e.target.value = '';
     if (files.length > 0) {
@@ -625,7 +668,7 @@ export function DynamicIsland({
   const batteryCharging = Boolean(systemStatus?.isCharging);
 
   return (
-    <div className={`fixed ${outerPosClass} z-50 flex flex-col items-center`}>
+    <div ref={shellRef} className={`fixed ${outerPosClass} z-50 flex flex-col items-center`}>
       <div
         onMouseEnter={(e) => {
           if (hoverGraceTimerRef.current !== null) {
@@ -930,10 +973,26 @@ export function DynamicIsland({
 
           {expanded && (
             <div className="flex items-center gap-1.5 shrink-0">
+              {onHideIsland && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpanded(false);
+                    onHideIsland();
+                  }}
+                  title="Klik atau tekan Alt+G untuk sembunyikan/tampilkan Island"
+                  className="min-h-[28px] px-2 py-1 rounded-[4px] border border-[#383732] bg-[#181815] hover:border-[var(--accent)] hover:text-[var(--accent)] font-mono-num text-[9px] font-bold text-[#B5B0A4] cursor-pointer"
+                >
+                  Alt+G
+                </button>
+              )}
               {onOpenDashboard && (
                 <button
                   type="button"
-                  onClick={onOpenDashboard}
+                  onClick={() => {
+                    setExpanded(false);
+                    onOpenDashboard();
+                  }}
                   className="min-h-[28px] px-2.5 py-1 rounded-[4px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-[10px] font-extrabold cursor-pointer"
                 >
                   Dashboard
@@ -1777,7 +1836,10 @@ export function DynamicIsland({
                     />
                     <button
                       type="button"
-                      onClick={() => fileInputRef.current?.click()}
+                      onClick={() => {
+                        pickingFileRef.current = true;
+                        fileInputRef.current?.click();
+                      }}
                       className="min-h-[30px] px-2 rounded-[4px] border border-[#383732] bg-[#1E1E1B] hover:border-[var(--accent)] text-[#F5F2EB] text-[11px] font-bold cursor-pointer shrink-0"
                     >
                       + File

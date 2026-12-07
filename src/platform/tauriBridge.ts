@@ -44,7 +44,6 @@ export interface WindowsSystemPulse {
   ramUsedGb: number | null;
   ramTotalGb: number | null;
   cpuPercent: number | null;
-  isFullscreenApp: boolean;
 }
 
 export interface ClipboardUpdate {
@@ -257,13 +256,29 @@ export async function listMonitors(): Promise<MonitorInfo[]> {
   }
 }
 
-export async function setIslandFullscreenHidden(hidden: boolean): Promise<void> {
-  if (!isTauriRuntime()) return;
+export async function toggleIslandWindow(): Promise<boolean | null> {
+  if (!isTauriRuntime()) return null;
   try {
-    await invoke<void>('set_island_fullscreen_hidden', { hidden });
+    return await invoke<boolean>('toggle_island');
   } catch {
-    // Ignore
+    return null;
   }
+}
+
+export async function getIslandVisible(): Promise<boolean> {
+  if (!isTauriRuntime()) return true;
+  try {
+    return await invoke<boolean>('get_island_visible');
+  } catch {
+    return true;
+  }
+}
+
+export async function listenIslandVisibility(
+  handler: (visible: boolean) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<boolean>('gestry://island-visibility', (evt) => handler(Boolean(evt.payload)));
 }
 
 export async function showDashboardWindow(): Promise<void> {

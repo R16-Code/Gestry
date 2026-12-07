@@ -80,6 +80,7 @@ import {
   copyFileToClipboard,
   emitIslandState,
   getClipboardUpdate,
+  getIslandVisible,
   getKeepAwake,
   getWindowsMediaSession,
   getWindowsSystemPulse,
@@ -93,12 +94,13 @@ import {
   listenColorHover,
   listenIslandAction,
   listenIslandReady,
+  listenIslandVisibility,
   openExternalTarget,
   pickScreenColor,
   scrollWindowsOS,
-  setIslandFullscreenHidden,
   setKeepAwake,
   setWindowsVolume,
+  toggleIslandWindow,
   toggleWindowsMute,
   writeClipboardText,
   type InstalledApp,
@@ -173,6 +175,7 @@ export default function App() {
   const [peekIsSimulation, setPeekIsSimulation] = useState(false);
   const [installedApps, setInstalledApps] = useState<InstalledApp[]>([]);
   const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
+  const [islandVisible, setIslandVisible] = useState(true);
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(() => loadCachedUpdateCheck());
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [focusDistracted, setFocusDistracted] = useState(false);
@@ -301,16 +304,20 @@ export default function App() {
   const colorPickerBusyRef = useRef(false);
   const keepAwakeEnabledRef = useRef(keepAwakeEnabled);
   keepAwakeEnabledRef.current = keepAwakeEnabled;
-  const fullscreenHiddenRef = useRef(false);
   const lastClipSeqRef = useRef(0);
   const screenshotBusyRef = useRef(false);
 
   useEffect(() => {
-    if (inTauri && !settings.hideOnFullscreen && fullscreenHiddenRef.current) {
-      fullscreenHiddenRef.current = false;
-      setIslandFullscreenHidden(false);
-    }
-  }, [inTauri, settings.hideOnFullscreen]);
+    if (!inTauri) return;
+    getIslandVisible().then(setIslandVisible);
+    let unlistenVis: (() => void) | undefined;
+    listenIslandVisibility(setIslandVisible).then((fn) => {
+      unlistenVis = fn;
+    });
+    return () => {
+      unlistenVis?.();
+    };
+  }, [inTauri]);
 
   useEffect(() => {
     return () => {
@@ -478,6 +485,7 @@ export default function App() {
         pushIslandEvent('GAGAL MENANGKAP LAYAR', 'danger', 2600);
         return;
       }
+      const copiedToClipboard = await copyFileToClipboard(info.path);
       const previewUrl =
         info.isImage && info.previewDataUrl
           ? await createThumbnailDataUrl(info.previewDataUrl)
@@ -504,13 +512,19 @@ export default function App() {
           {
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             title: 'Quick Capture',
-            detail: `Screenshot disimpan ke Shelf (${info.name})`,
+            detail: copiedToClipboard
+              ? `Disimpan ke Shelf & disalin (${info.name})`
+              : `Screenshot disimpan ke Shelf (${info.name})`,
             timestamp: Date.now(),
           },
           ...prev.recentActions,
         ].slice(0, 20),
       }));
-      pushIslandEvent('SCREENSHOT MASUK SHELF', 'good', 3000);
+      pushIslandEvent(
+        copiedToClipboard ? 'SCREENSHOT DISALIN & MASUK SHELF' : 'SCREENSHOT MASUK SHELF',
+        'good',
+        3200
+      );
     } finally {
       screenshotBusyRef.current = false;
     }
@@ -586,12 +600,6 @@ export default function App() {
     const pollPulse = async () => {
       const pulse = await getWindowsSystemPulse();
       if (!alive || !pulse) return;
-
-      const wantHide = Boolean(settingsRef.current.hideOnFullscreen && pulse.isFullscreenApp);
-      if (wantHide !== fullscreenHiddenRef.current) {
-        fullscreenHiddenRef.current = wantHide;
-        setIslandFullscreenHidden(wantHide);
-      }
 
       const clipUpd = await getClipboardUpdate(lastClipSeqRef.current);
       if (!alive) return;
@@ -2071,6 +2079,26 @@ export default function App() {
                 </>
               )}
             </button>
+
+            {inTauri && (
+              <button
+                type="button"
+                onClick={() => {
+                  toggleIslandWindow().then((vis) => {
+                    if (typeof vis === 'boolean') setIslandVisible(vis);
+                  });
+                }}
+                title="Tampilkan atau sembunyikan Dynamic Island (Alt+G)"
+                className="w-full brutal-btn flex items-center justify-between gap-2 min-h-[32px] px-2.5 py-1 rounded-[6px] text-[11px] font-semibold cursor-pointer"
+              >
+                <span className="truncate">
+                  {islandVisible ? 'Sembunyikan Island' : 'Tampilkan Island'}
+                </span>
+                <kbd className="font-mono-num text-[9px] font-bold px-1.5 py-[1px] rounded bg-[#0B0B0A] border border-[#32322C] text-[var(--accent)] shrink-0">
+                  Alt+G
+                </kbd>
+              </button>
+            )}
 
             <div className="flex items-center gap-2">
               <button

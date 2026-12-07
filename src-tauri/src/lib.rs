@@ -39,14 +39,6 @@ struct IslandLayout {
 
 struct IslandLayoutState(Mutex<IslandLayout>);
 
-#[derive(Default)]
-struct IslandVisibility {
-    manually_hidden: bool,
-    fullscreen_hidden: bool,
-}
-
-struct IslandVisibilityState(Mutex<IslandVisibility>);
-
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct MonitorInfo {
@@ -462,40 +454,10 @@ fn resize_island(
 }
 
 #[tauri::command]
-fn set_island_fullscreen_hidden(
-    app: AppHandle,
-    layout_state: tauri::State<'_, IslandLayoutState>,
-    vis_state: tauri::State<'_, IslandVisibilityState>,
-    hidden: bool,
-) -> Result<(), String> {
-    let manually_hidden = if let Ok(mut vis) = vis_state.0.lock() {
-        vis.fullscreen_hidden = hidden;
-        vis.manually_hidden
-    } else {
-        false
-    };
-    if manually_hidden {
-        return Ok(());
-    }
-    if let Some(island) = app.get_webview_window("island") {
-        if hidden {
-            let _ = island.hide();
-        } else {
-            let layout = layout_state
-                .0
-                .lock()
-                .map(|g| g.clone())
-                .unwrap_or_else(|_| IslandLayout {
-                    mode: "collapsed".to_string(),
-                    position: "top_center".to_string(),
-                    monitor_index: None,
-                });
-            position_island(&island, &layout.mode, &layout.position, layout.monitor_index);
-            let _ = island.show();
-            let _ = island.set_always_on_top(true);
-        }
-    }
-    Ok(())
+fn get_island_visible(app: AppHandle) -> bool {
+    app.get_webview_window("island")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false)
 }
 
 #[tauri::command]
@@ -1074,19 +1036,9 @@ fn toggle_island(app: AppHandle) -> Result<bool, String> {
     if let Some(island) = app.get_webview_window("island") {
         let visible = island.is_visible().unwrap_or(true);
         if visible {
-            if let Some(vis_state) = app.try_state::<IslandVisibilityState>() {
-                if let Ok(mut vis) = vis_state.0.lock() {
-                    vis.manually_hidden = true;
-                }
-            }
             let _ = island.hide();
+            let _ = app.emit("gestry://island-visibility", false);
             return Ok(false);
-        }
-        if let Some(vis_state) = app.try_state::<IslandVisibilityState>() {
-            if let Ok(mut vis) = vis_state.0.lock() {
-                vis.manually_hidden = false;
-                vis.fullscreen_hidden = false;
-            }
         }
         let layout = app
             .try_state::<IslandLayoutState>()
@@ -1099,6 +1051,7 @@ fn toggle_island(app: AppHandle) -> Result<bool, String> {
         position_island(&island, &layout.mode, &layout.position, layout.monitor_index);
         let _ = island.show();
         let _ = island.set_always_on_top(true);
+        let _ = app.emit("gestry://island-visibility", true);
         return Ok(true);
     }
     Ok(false)
@@ -1115,7 +1068,6 @@ pub fn run() {
             position: "top_center".to_string(),
             monitor_index: None,
         })))
-        .manage(IslandVisibilityState(Mutex::new(IslandVisibility::default())))
         .setup(|app| {
             if let Some(island) = app.get_webview_window("island") {
                 position_island(&island, "collapsed", "top_center", None);
@@ -1218,7 +1170,7 @@ pub fn run() {
             set_keep_awake,
             pick_screen_color,
             list_monitors,
-            set_island_fullscreen_hidden,
+            get_island_visible,
             get_clipboard_update,
             write_clipboard_text,
             capture_screenshot_to_shelf,

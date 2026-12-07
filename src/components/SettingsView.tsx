@@ -176,21 +176,17 @@ export function SettingsView({
                 />
               </div>
 
-              {inTauri && (
-                <div className="py-3 flex items-center justify-between gap-3">
-                  <div>
-                    <p className="font-semibold">Sembunyikan saat Fullscreen</p>
-                    <p className="text-[var(--ink-muted)] mt-0.5">
-                      Otomatis sembunyi saat menonton film, presentasi, atau bermain game
-                    </p>
-                  </div>
-                  <ToggleSwitch
-                    checked={settings.hideOnFullscreen}
-                    onChange={(checked) => onUpdateSettings({ hideOnFullscreen: checked })}
-                    ariaLabel="Sembunyikan Dynamic Island saat layar penuh"
-                  />
+              <div className="py-3 flex items-center justify-between gap-3">
+                <div>
+                  <p className="font-semibold">Sembunyikan / Tampilkan Island</p>
+                  <p className="text-[var(--ink-muted)] mt-0.5">
+                    Tekan kapan saja saat presentasi, nonton layar penuh, atau main game
+                  </p>
                 </div>
-              )}
+                <kbd className="font-mono-num text-[11px] font-bold px-2.5 py-1 rounded-[5px] border border-[#32322C] bg-[#0B0B0A] text-[var(--accent)] shrink-0">
+                  Alt + G
+                </kbd>
+              </div>
 
               {inTauri && (
                 <div className="py-3 flex items-center justify-between gap-3">

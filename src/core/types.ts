@@ -202,7 +202,6 @@ export interface UserSettings {
   soundEnabled: boolean;
   calmEyesMode: boolean;
   autoHideIsland: boolean;
-  hideOnFullscreen: boolean;
   islandPosition: IslandPosition;
   islandMonitorIndex: number | null;
   accentTheme: AccentThemeId;

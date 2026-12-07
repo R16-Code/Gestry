@@ -76,7 +76,6 @@ export const DEFAULT_SETTINGS: UserSettings = {
   soundEnabled: true,
   calmEyesMode: false,
   autoHideIsland: true,
-  hideOnFullscreen: true,
   islandPosition: 'top_center',
   islandMonitorIndex: null,
   accentTheme: 'lime',
@@ -186,11 +185,6 @@ export function loadSettings(): UserSettings {
         ? parsed.islandMonitorIndex
         : null;
 
-    const hideOnFullscreen =
-      typeof parsed.hideOnFullscreen === 'boolean'
-        ? parsed.hideOnFullscreen
-        : DEFAULT_SETTINGS.hideOnFullscreen;
-
     const mergedAi = {
       ...DEFAULT_SETTINGS.aiConfig,
       ...(parsed.aiConfig ?? {}),
@@ -212,7 +206,6 @@ export function loadSettings(): UserSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
-      hideOnFullscreen,
       islandPosition,
       islandMonitorIndex,
       accentTheme,

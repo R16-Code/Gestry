@@ -12,6 +12,7 @@ import {
   openLocalFile,
   revealLocalFile,
   showDashboardWindow,
+  toggleIslandWindow,
   type IslandStatePayload,
 } from '../platform/tauriBridge';
 import { DEFAULT_TOOLS_STATE } from '../core/storage';
@@ -179,8 +180,12 @@ export function IslandWindowApp() {
         onClearAiChat={() => emitIslandAction({ type: 'clear_ai_chat' })}
         externalDragHover={externalDragHover}
         shelfDropPulse={shelfDropPulse}
+        onExpandedChange={undefined}
         onWindowModeChange={setWindowMode}
         onOpenDashboard={handleOpenDashboard}
+        onHideIsland={() => {
+          toggleIslandWindow();
+        }}
         onToggleCamera={() => emitIslandAction({ type: 'toggle_camera' })}
         onTogglePause={() => emitIslandAction({ type: 'toggle_pause' })}
         onToggleAirGesture={() => emitIslandAction({ type: 'toggle_air_gesture' })}
