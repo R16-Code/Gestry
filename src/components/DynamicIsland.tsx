@@ -21,6 +21,7 @@ import type {
 import { GestryEyes, type EyeEventReaction } from './GestryEyes';
 import {
   CameraIcon,
+  CaptureIcon,
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -31,8 +32,23 @@ import {
   PauseIcon,
   PlayIcon,
   ShieldIcon,
+  SparkIcon,
   TrashIcon,
 } from './Icons';
+
+const SHORT_DAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'] as const;
+const SHORT_MONTHS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+] as const;
+
+function readNowClock(d = new Date()) {
+  return {
+    hh: String(d.getHours()).padStart(2, '0'),
+    mm: String(d.getMinutes()).padStart(2, '0'),
+    dateLabel: `${SHORT_DAYS[d.getDay()]} ${d.getDate()} ${SHORT_MONTHS[d.getMonth()]}`,
+  };
+}
 
 type DrawerTab = 'main' | 'timer' | 'ai' | 'shelf' | 'tools';
 type MiniToolTab = 'notes' | 'clipboard' | 'snippets' | 'color' | 'awake';
@@ -246,26 +262,14 @@ export function DynamicIsland({
   const hoverGraceTimerRef = useRef<number | null>(null);
   const hoverEnterTimerRef = useRef<number | null>(null);
   const [islandPointerGaze, setIslandPointerGaze] = useState({ x: 0, y: 0 });
-  const [nowClock, setNowClock] = useState(() => {
-    const d = new Date();
-    return {
-      hh: String(d.getHours()).padStart(2, '0'),
-      mm: String(d.getMinutes()).padStart(2, '0'),
-    };
-  });
+  const [nowClock, setNowClock] = useState(() => readNowClock());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const aiListRef = useRef<HTMLDivElement | null>(null);
   const shellRef = useRef<HTMLDivElement | null>(null);
   const pickingFileRef = useRef(false);
 
   useEffect(() => {
-    const syncClock = () => {
-      const d = new Date();
-      setNowClock({
-        hh: String(d.getHours()).padStart(2, '0'),
-        mm: String(d.getMinutes()).padStart(2, '0'),
-      });
-    };
+    const syncClock = () => setNowClock(readNowClock());
     const id = window.setInterval(syncClock, 10_000);
     return () => window.clearInterval(id);
   }, []);
@@ -413,6 +417,9 @@ export function DynamicIsland({
 
   const isSlimMode = Boolean(autoHideIsland && !shouldShowFull);
   const isHoverRich = !expanded && !isSlimMode && (islandHovered || hoverGrace);
+  const showStandbyHoverBar = Boolean(
+    isHoverRich && !expanded && !isOverriddenByAlert && contextSlide === 'status'
+  );
   const windowMode: IslandWindowMode = expanded
     ? 'expanded'
     : isSlimMode
@@ -505,6 +512,7 @@ export function DynamicIsland({
     }
     if (contextSlide === 'timer' && focusActive) return 'border-[var(--accent)]';
     if (contextSlide === 'music' && isAudioPlaying) return 'border-[#39FF88]';
+    if (showStandbyHoverBar) return 'border-[var(--accent)]/85';
     return 'border-[#F2EFE9]';
   })();
 
@@ -711,7 +719,7 @@ export function DynamicIsland({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={`group island-shell overflow-hidden ${pillWidth} ${shellShapeClass} ${slimBorderColor} ${
-          isSlimMode ? 'island-standby-glow' : ''
+          isSlimMode ? 'island-standby-glow' : showStandbyHoverBar ? 'island-hover-glow' : ''
         } bg-[#111110] text-[#F5F2EB] shadow-[4px_4px_0px_#000000]`}
       >
         {isSlimMode ? (
@@ -859,6 +867,62 @@ export function DynamicIsland({
                         title={cameraActive ? 'Kamera aktif' : 'Kamera siaga'}
                       />
                     </div>
+                  ) : showStandbyHoverBar ? (
+                    <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {cameraActive && !isPaused && (
+                          <span
+                            aria-hidden="true"
+                            className="w-1.5 h-1.5 rounded-full bg-[#39FF88] animate-pulse shrink-0"
+                          />
+                        )}
+                        <span className="font-mono-num text-xs font-extrabold tracking-tight text-[#F5F2EB] shrink-0">
+                          {nowClock.hh}
+                          <span className="island-colon-pulse text-[var(--accent)]">:</span>
+                          {nowClock.mm}
+                        </span>
+                        <span className="text-[10px] font-semibold text-[#9E998E] truncate">
+                          · {nowClock.dateLabel}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 font-mono-num text-[10px] font-bold shrink-0">
+                        {typeof systemStatus?.ramUsedPercent === 'number' && (
+                          <span className="text-[#7F7B71]">
+                            RAM{' '}
+                            <span
+                              className={
+                                systemStatus.ramUsedPercent >= 85
+                                  ? 'text-[#FF4D2E]'
+                                  : systemStatus.ramUsedPercent >= 70
+                                    ? 'text-[#FFB800]'
+                                    : 'text-[#F5F2EB]'
+                              }
+                            >
+                              {systemStatus.ramUsedPercent}%
+                            </span>
+                          </span>
+                        )}
+                        {hasBatteryPct && batteryPct !== null ? (
+                          <span
+                            className={
+                              batteryCharging
+                                ? 'text-[#39FF88]'
+                                : batteryPct <= 20
+                                  ? 'text-[#FF4D2E]'
+                                  : 'text-[#B5B0A4]'
+                            }
+                          >
+                            {batteryCharging ? '⚡' : ''}
+                            {batteryPct}%
+                          </span>
+                        ) : systemStatus?.audioMuted ? (
+                          <span className="text-[#FF4D2E]">MUTE</span>
+                        ) : typeof systemStatus?.volumePercent === 'number' ? (
+                          <span className="text-[#B5B0A4]">VOL {systemStatus.volumePercent}%</span>
+                        ) : null}
+                      </div>
+                    </div>
                   ) : (
                     <div className="min-w-0 flex-1 overflow-hidden">
                       <p
@@ -888,7 +952,7 @@ export function DynamicIsland({
                   )}
                 </div>
 
-                {!expanded && (
+                {!expanded && !showStandbyHoverBar && (
                   <div className="flex items-center gap-1.5 shrink-0">
                     {showHoldProgress ? (
                       <div className="w-10 h-2 border border-[#F2EFE9] bg-[#1E1E1B] overflow-hidden">
@@ -929,6 +993,56 @@ export function DynamicIsland({
 
           {!expanded && (
             <div className="flex items-center gap-1 shrink-0">
+              {showStandbyHoverBar && (
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleCamera();
+                    }}
+                    aria-label={cameraActive ? 'Matikan Kamera' : 'Nyalakan Kamera'}
+                    title={cameraActive ? 'Matikan Kamera' : 'Nyalakan Kamera'}
+                    className={`inline-flex items-center justify-center w-[26px] h-[26px] rounded-[4px] border cursor-pointer transition-colors ${
+                      cameraActive
+                        ? 'border-[#39FF88]/70 bg-[#10291B] text-[#39FF88]'
+                        : 'border-[#383732] bg-[#1E1E1B] hover:border-[var(--accent)] text-[#F5F2EB] hover:text-[var(--accent)]'
+                    }`}
+                  >
+                    <CameraIcon className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (onCaptureScreenshot) {
+                        onCaptureScreenshot();
+                      } else {
+                        setDrawerTab('shelf');
+                        setExpanded(true);
+                      }
+                    }}
+                    aria-label="Quick Capture ke Shelf dan Clipboard"
+                    title="Quick Capture ke Shelf & Clipboard (Ctrl+V)"
+                    className="inline-flex items-center justify-center w-[26px] h-[26px] rounded-[4px] border border-[#383732] bg-[#1E1E1B] hover:border-[var(--accent)] text-[#F5F2EB] hover:text-[var(--accent)] cursor-pointer transition-colors"
+                  >
+                    <CaptureIcon className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDrawerTab('ai');
+                      setExpanded(true);
+                    }}
+                    aria-label="Buka Asisten AI"
+                    title="Buka Asisten AI"
+                    className="inline-flex items-center justify-center w-[26px] h-[26px] rounded-[4px] border border-[var(--accent)]/60 bg-[#181815] hover:bg-[var(--accent)] text-[var(--accent)] hover:text-[var(--accent-ink)] cursor-pointer transition-colors"
+                  >
+                    <SparkIcon className="w-3.5 h-3.5" />
+                  </button>
+                </>
+              )}
               {showMusicHero && (
                 <>
                   <button

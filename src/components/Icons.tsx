@@ -256,6 +256,18 @@ export function ClipboardIcon(props: IconProps) {
   );
 }
 
+export function CaptureIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M4 8V6a2 2 0 0 1 2-2h2" />
+      <path d="M16 4h2a2 2 0 0 1 2 2v2" />
+      <path d="M20 16v2a2 2 0 0 1-2 2h-2" />
+      <path d="M8 20H6a2 2 0 0 1-2-2v-2" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
 export function GestryLogoMark(props: IconProps) {
   return (
     <svg viewBox="0 0 36 36" fill="none" aria-hidden="true" {...props}>

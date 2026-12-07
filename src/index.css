@@ -220,6 +220,10 @@ body {
   animation: gestryStandbyGlow 4.5s ease-in-out infinite;
 }
 
+.island-hover-glow {
+  box-shadow: 4px 4px 0px #000000, 0 0 16px rgba(var(--accent-rgb), 0.18);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .island-shell,
   .brutal-btn,
