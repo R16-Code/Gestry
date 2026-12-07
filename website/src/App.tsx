@@ -342,7 +342,7 @@ export default function App() {
                     Hover Album Art, 5 Tab &amp; Ekspresi Mata OS
                   </h3>
                   <p className="text-xs sm:text-sm text-[#B5B0A4] leading-relaxed max-w-xl">
-                    Hover untuk mengintip Album Art, judul lagu lengkap, dan kontrol media cepat. Lengkap dengan 8 ekspresi mata saat charger, baterai, Wi-Fi, TWS, atau volume keyboard berubah, Auto-Peek Slim mode, 3 posisi layar, dan Alt + G.
+                    Kapsul Living Standby dengan 8 ekspresi mata adaptif OS, Auto-Collapse saat klik luar, pilihan Multi-Monitor, Sensitivitas Hover, 5 Tema Aksen Warna, dan tombol/shortcut Alt + G.
                   </p>
                 </div>
 
@@ -409,21 +409,21 @@ export default function App() {
             <div className="border border-[#272723] rounded-[6px] bg-[#10100E] grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[#272723]">
               <div className="p-5 space-y-3">
                 <span className="font-mono-num text-[11px] font-bold text-[#39FF88]">
-                  03 / MEDIA SMTC, DAYA &amp; AUTO-START
+                  03 / MONITOR 2×2, SMTC &amp; AUTO-START
                 </span>
                 <div className="flex flex-wrap gap-1.5 font-mono-num text-[10px] font-bold">
                   <span className="px-2 py-0.5 rounded-[2px] bg-[#10291B] text-[#39FF88] border border-[#39FF88]/40">
-                    ALBUM ART
+                    RAM · CPU
                   </span>
                   <span className="px-2 py-0.5 rounded-[2px] bg-[#181815] text-[#F5F2EB] border border-[#2C2C27]">
-                    BATERAI
+                    ALBUM ART
                   </span>
                   <span className="px-2 py-0.5 rounded-[2px] bg-[#181815] text-[#F5F2EB] border border-[#2C2C27]">
                     TWS · WI-FI
                   </span>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Sinkron Album Art Spotify, Chrome, YouTube, Netflix, atau VLC tanpa login, bar volume OS inline, status charger &amp; TWS, serta Auto-Start Windows.
+                  Grid monitor sistem 2×2 (Daya + AWAKE, RAM &amp; CPU real-time, Audio Mute + scroll volume bar, Wi-Fi), Album Art SMTC, Auto-Start, serta Update Checker GitHub Releases.
                 </p>
               </div>
 
@@ -435,21 +435,24 @@ export default function App() {
                   <span className="font-mono-num text-xl font-extrabold text-[#D4FF00]">25:00</span>
                   <div className="flex gap-1 font-mono-num text-[10px] font-bold text-[#B5B0A4]">
                     <span className="px-1.5 py-0.5 border border-[#2C2C27] bg-[#0B0B0A]">+10m</span>
-                    <span className="px-1.5 py-0.5 border border-[#2C2C27] bg-[#0B0B0A]">+30m</span>
+                    <span className="px-1.5 py-0.5 border border-[#D4FF00] text-[#D4FF00] bg-[#0B0B0A]">CAPTURE</span>
                     <span className="px-1.5 py-0.5 border border-[#D4FF00] text-[#D4FF00] bg-[#0B0B0A]">COPY</span>
                   </div>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Timer Fokus plus Pengingat Jam harian, Focus Watchdog anti-distraksi, dan Drop Shelf 2.0 dengan tombol Copy 1 klik untuk langsung Ctrl+V ke WhatsApp atau Discord.
+                  Timer Fokus plus Pengingat Jam harian, Focus Watchdog, dan Drop Shelf 2.0 dengan Quick Capture screenshot langsung masuk Shelf &amp; otomatis siap Ctrl+V.
                 </p>
               </div>
 
               <div className="p-5 space-y-3">
                 <span className="font-mono-num text-[11px] font-bold text-[#FFB800]">
-                  05 / TOOLS HARIAN &amp; PEEK GUARD
+                  05 / 5 TOOLS HARIAN &amp; PEEK GUARD
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5 font-mono-num text-[10px] font-bold">
                   <span className="px-2 py-0.5 rounded-[2px] border border-[#D4FF00] bg-[#1A1D0A] text-[#D4FF00]">
+                    CLIPBOARD
+                  </span>
+                  <span className="px-2 py-0.5 rounded-[2px] border border-[#39FF88]/50 bg-[#10291B] text-[#39FF88]">
                     COLOR PICKER
                   </span>
                   <span className="px-2 py-0.5 rounded-[2px] border border-[#FF4D2E] bg-[#2E1510] text-[#FF4D2E]">
@@ -457,7 +460,7 @@ export default function App() {
                   </span>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Mode Aktivitas multi-app + Peek Guard anti-intip, ditambah 4 Tools Harian: Catatan Kilat, Quick Snippets, Screen Color Picker native, dan Keep Awake.
+                  Mode Aktivitas, Peek Guard, serta 5 Tools Harian: Catatan Kilat, Win32 Clipboard History (pin, cari, jeda privasi), Quick Snippets, Screen Color Picker native, dan Keep Awake.
                 </p>
               </div>
 
