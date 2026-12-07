@@ -26,10 +26,10 @@ import {
   ClockIcon,
   FolderIcon,
   HandWaveIcon,
+  LayersIcon,
   PauseIcon,
   PlayIcon,
   ShieldIcon,
-  SparkIcon,
   TrashIcon,
 } from './Icons';
 
@@ -120,6 +120,7 @@ interface DynamicIslandProps {
   onRemoveShelfItem: (id: string) => void;
   onUpdateToolsState?: (next: ToolsWorkspaceState) => void;
   onToggleKeepAwake?: () => void;
+  onToggleMute?: () => void;
   onPickScreenColor?: () => Promise<string | null>;
   onNotifyIsland?: (label: string, tone?: IslandEvent['tone']) => void;
   onExpandedChange?: (expanded: boolean) => void;
@@ -132,6 +133,12 @@ function formatClock(sec: number): string {
   const m = Math.floor(safe / 60);
   const s = safe % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function formatAudioDeviceLabel(raw?: string): string {
+  if (!raw || !raw.trim()) return 'Default';
+  const stripped = raw.split('(')[0].replace(/[()]+/g, '').trim();
+  return stripped || raw.replace(/[()]+/g, '').trim() || 'Default';
 }
 
 export function DynamicIsland({
@@ -196,6 +203,7 @@ export function DynamicIsland({
   onRemoveShelfItem,
   onUpdateToolsState,
   onToggleKeepAwake,
+  onToggleMute,
   onPickScreenColor,
   onNotifyIsland,
   onExpandedChange,
@@ -987,7 +995,7 @@ export function DynamicIsland({
                           <p className="text-[11px] text-[#B5B0A4] truncate">
                             {currentTrack
                               ? `${currentTrack.artist}${currentTrack.album ? ` · ${currentTrack.album}` : ''}`
-                              : 'Putar Spotify, Chrome, YouTube, atau VLC'}
+                              : 'Spotify, YouTube, Chrome, atau VLC'}
                           </p>
                         </div>
                       </div>
@@ -1039,49 +1047,159 @@ export function DynamicIsland({
                     </div>
                   </div>
 
-                  {/* Compact System Status Strip (Battery, Audio/TWS, Wi-Fi) */}
-                  <div className="grid grid-cols-3 gap-1.5 font-mono-num text-[10px]">
-                    <div className="px-2 py-1 rounded-[4px] border border-[#272723] bg-[#0B0B0A] flex items-center justify-between gap-1 truncate">
-                      <span className={keepAwakeEnabled ? 'text-[#D4FF00] font-bold' : 'text-[#7F7B71]'}>
-                        {keepAwakeEnabled ? 'AWAKE' : 'DAYA'}
-                      </span>
+                  {/* 2x2 System Monitor Grid: Daya, RAM+CPU, Audio+Mute, Wi-Fi */}
+                  <div className="grid grid-cols-2 gap-1.5 font-mono-num text-[10px]">
+                    {/* Card 1: Daya */}
+                    <div className="px-2.5 py-1.5 rounded-[5px] border border-[#272723] bg-[#0B0B0A] space-y-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span className="text-[#7F7B71] font-bold">DAYA</span>
+                          {keepAwakeEnabled && (
+                            <span className="px-1 py-[1px] rounded-[2px] bg-[#1E2009] border border-[#D4FF00]/50 text-[#D4FF00] text-[8px] font-extrabold leading-none">
+                              AWAKE
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className={`font-bold shrink-0 ${
+                            systemStatus?.isCharging
+                              ? 'text-[#39FF88]'
+                              : systemStatus?.batteryPercent !== null &&
+                                  systemStatus?.batteryPercent !== undefined &&
+                                  systemStatus.batteryPercent <= 20
+                                ? 'text-[#FF4D2E]'
+                                : 'text-[#F5F2EB]'
+                          }`}
+                        >
+                          {systemStatus?.batteryPercent !== null &&
+                          systemStatus?.batteryPercent !== undefined
+                            ? `${systemStatus.isCharging ? '⚡ ' : ''}${systemStatus.batteryPercent}%`
+                            : 'Listrik AC'}
+                        </span>
+                      </div>
+                      <div className="h-[3px] w-full rounded-full bg-[#1C1C18] overflow-hidden">
+                        <div
+                          className={`h-full transition-[width] duration-300 ${
+                            systemStatus?.isCharging
+                              ? 'bg-[#39FF88]'
+                              : systemStatus?.batteryPercent !== null &&
+                                  systemStatus?.batteryPercent !== undefined &&
+                                  systemStatus.batteryPercent <= 20
+                                ? 'bg-[#FF4D2E]'
+                                : 'bg-[#D4FF00]'
+                          }`}
+                          style={{
+                            width: `${
+                              systemStatus?.batteryPercent !== null &&
+                              systemStatus?.batteryPercent !== undefined
+                                ? systemStatus.batteryPercent
+                                : 100
+                            }%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Card 2: RAM & CPU */}
+                    <div className="px-2.5 py-1.5 rounded-[5px] border border-[#272723] bg-[#0B0B0A] space-y-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-[#7F7B71] font-bold">
+                          RAM{' '}
+                          <span className="text-[#F5F2EB]">
+                            {systemStatus?.ramUsedPercent !== null &&
+                            systemStatus?.ramUsedPercent !== undefined
+                              ? `${systemStatus.ramUsedPercent}%`
+                              : '--'}
+                          </span>
+                          {systemStatus?.ramUsedGb !== null &&
+                            systemStatus?.ramUsedGb !== undefined &&
+                            systemStatus?.ramTotalGb !== null &&
+                            systemStatus?.ramTotalGb !== undefined && (
+                              <span className="text-[#7F7B71] font-normal ml-1">
+                                ({systemStatus.ramUsedGb.toFixed(1)}/{systemStatus.ramTotalGb.toFixed(0)}G)
+                              </span>
+                            )}
+                        </span>
+                        <span className="text-[#7F7B71] font-bold shrink-0">
+                          CPU{' '}
+                          <span className="text-[#D4FF00]">
+                            {systemStatus?.cpuPercent !== null &&
+                            systemStatus?.cpuPercent !== undefined
+                              ? `${systemStatus.cpuPercent}%`
+                              : '--'}
+                          </span>
+                        </span>
+                      </div>
+                      <div className="h-[3px] w-full rounded-full bg-[#1C1C18] overflow-hidden">
+                        <div
+                          className={`h-full transition-[width] duration-300 ${
+                            (systemStatus?.ramUsedPercent ?? 0) >= 85
+                              ? 'bg-[#FF4D2E]'
+                              : (systemStatus?.ramUsedPercent ?? 0) >= 70
+                                ? 'bg-[#FFB800]'
+                                : 'bg-[#D4FF00]'
+                          }`}
+                          style={{ width: `${systemStatus?.ramUsedPercent ?? 0}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* Card 3: Audio Device + Mute Toggle */}
+                    <button
+                      type="button"
+                      onClick={() => onToggleMute?.()}
+                      title={`${systemStatus?.audioDeviceName || 'Default'} — Klik untuk Mute/Unmute`}
+                      className="px-2.5 py-1.5 rounded-[5px] border border-[#272723] hover:border-[#383732] bg-[#0B0B0A] flex items-center justify-between gap-1.5 text-left cursor-pointer min-w-0"
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                        <span
+                          className={`font-bold shrink-0 ${
+                            systemStatus?.audioIsWireless ? 'text-[#39FF88]' : 'text-[#7F7B71]'
+                          }`}
+                        >
+                          {systemStatus?.audioIsWireless ? 'TWS' : 'AUD'}
+                        </span>
+                        <span className="text-[#F5F2EB] font-bold truncate">
+                          {formatAudioDeviceLabel(systemStatus?.audioDeviceName)}
+                        </span>
+                      </div>
                       <span
-                        className={`font-bold truncate ${
-                          systemStatus?.isCharging
-                            ? 'text-[#39FF88]'
-                            : systemStatus?.batteryPercent !== null &&
-                                systemStatus?.batteryPercent !== undefined &&
-                                systemStatus.batteryPercent <= 20
-                              ? 'text-[#FF4D2E]'
-                              : 'text-[#F5F2EB]'
+                        className={`text-[9px] font-extrabold shrink-0 ${
+                          systemStatus?.audioMuted ? 'text-[#FF4D2E]' : 'text-[#D4FF00]'
                         }`}
                       >
-                        {systemStatus?.batteryPercent !== null && systemStatus?.batteryPercent !== undefined
-                          ? `${systemStatus.isCharging ? '⚡' : ''}${systemStatus.batteryPercent}%`
-                          : 'AC'}
+                        {systemStatus?.audioMuted
+                          ? 'MUTE'
+                          : systemStatus?.volumePercent !== null &&
+                              systemStatus?.volumePercent !== undefined
+                            ? `${systemStatus.volumePercent}%`
+                            : 'ON'}
                       </span>
-                    </div>
-                    <div className="px-2 py-1 rounded-[4px] border border-[#272723] bg-[#0B0B0A] flex items-center justify-between gap-1 truncate">
-                      <span className={systemStatus?.audioIsWireless ? 'text-[#39FF88] font-bold' : 'text-[#7F7B71]'}>
-                        {systemStatus?.audioIsWireless ? 'TWS' : 'AUD'}
-                      </span>
-                      <span className="text-[#F5F2EB] font-bold truncate">
-                        {systemStatus?.audioDeviceName
-                          ? systemStatus.audioDeviceName.replace(/\s*\(.*?\)\s*/g, '').slice(0, 9)
-                          : 'Default'}
-                      </span>
-                    </div>
-                    <div className="px-2 py-1 rounded-[4px] border border-[#272723] bg-[#0B0B0A] flex items-center justify-between gap-1 truncate">
-                      <span className="text-[#7F7B71]">NET</span>
-                      <span
-                        className={`font-bold truncate ${
-                          systemStatus?.wifiConnected ? 'text-[#39FF88]' : 'text-[#FF4D2E]'
-                        }`}
-                      >
-                        {systemStatus?.wifiConnected
-                          ? (systemStatus.wifiSsid || 'ONLINE').slice(0, 10)
-                          : 'OFFLINE'}
-                      </span>
+                    </button>
+
+                    {/* Card 4: Wi-Fi Network (Full card width, zero artificial truncation) */}
+                    <div
+                      title={systemStatus?.wifiConnected ? systemStatus.wifiSsid || 'Terhubung' : 'Tidak terhubung'}
+                      className="px-2.5 py-1.5 rounded-[5px] border border-[#272723] bg-[#0B0B0A] flex items-center justify-between gap-1.5 min-w-0"
+                    >
+                      <span className="text-[#7F7B71] font-bold shrink-0">WI-FI</span>
+                      <div className="flex items-center gap-1.5 min-w-0 flex-1 justify-end">
+                        <span
+                          aria-hidden="true"
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            systemStatus?.wifiConnected ? 'bg-[#39FF88]' : 'bg-[#FF4D2E]'
+                          }`}
+                        />
+                        <span
+                          className={`font-bold truncate ${
+                            systemStatus?.wifiConnected ? 'text-[#39FF88]' : 'text-[#FF4D2E]'
+                          }`}
+                        >
+                          {systemStatus?.wifiConnected
+                            ? systemStatus.wifiSsid || 'Online'
+                            : 'Offline'}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
@@ -1092,12 +1210,14 @@ export function DynamicIsland({
                         onClick={onToggleCamera}
                         className={`flex-1 flex items-center justify-center gap-1.5 min-h-[34px] rounded-[4px] border text-[11px] font-bold px-2 cursor-pointer ${
                           cameraActive
-                            ? 'border-[#383732] bg-[#1E1E1B] text-[#F5F2EB]'
+                            ? 'border-[#39FF88]/60 bg-[#10291B] text-[#39FF88]'
                             : 'border-[#D4FF00] bg-[#D4FF00] text-[#0B0B0A]'
                         }`}
                       >
                         <CameraIcon className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{cameraActive ? 'Kamera ON' : 'Kamera OFF'}</span>
+                        <span className="truncate">
+                          {cameraActive ? 'Kamera Aktif' : 'Nyalakan Kamera'}
+                        </span>
                       </button>
                       {cameraActive && (
                         <button
@@ -1154,7 +1274,7 @@ export function DynamicIsland({
                       }}
                       className="flex items-center justify-center gap-1.5 min-h-[34px] rounded-[4px] border border-[#383732] hover:border-[#D4FF00] bg-[#181815] hover:bg-[#D4FF00] text-[#F5F2EB] hover:text-[#0B0B0A] text-[11px] font-bold px-2 cursor-pointer transition-colors"
                     >
-                      <SparkIcon className="w-3.5 h-3.5 shrink-0" />
+                      <LayersIcon className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">{primaryRoutineName || 'Buat Mode'}</span>
                     </button>
                   </div>

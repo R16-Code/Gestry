@@ -92,6 +92,7 @@ import {
   scrollWindowsOS,
   setKeepAwake,
   setWindowsVolume,
+  toggleWindowsMute,
   type InstalledApp,
   type IslandStatePayload,
   type WindowsMediaInfo,
@@ -190,6 +191,12 @@ export default function App() {
     audioIsWireless: false,
     wifiConnected: false,
     wifiSsid: '',
+    volumePercent: null,
+    audioMuted: false,
+    ramUsedPercent: null,
+    ramUsedGb: null,
+    ramTotalGb: null,
+    cpuPercent: null,
   });
 
   // Refs for persistent camera loop
@@ -371,6 +378,22 @@ export default function App() {
     );
   }, [inTauri, pushIslandEvent]);
 
+  const handleToggleMute = useCallback(async () => {
+    if (!inTauri) {
+      setSystemStatus((prev) => {
+        const nextMuted = !prev.audioMuted;
+        pushIslandEvent(nextMuted ? 'AUDIO DIBISUKAN' : 'AUDIO AKTIF', nextMuted ? 'warn' : 'good', 2000);
+        return { ...prev, audioMuted: nextMuted };
+      });
+      return;
+    }
+    const nextMuted = await toggleWindowsMute();
+    if (nextMuted !== null) {
+      setSystemStatus((prev) => ({ ...prev, audioMuted: nextMuted }));
+      pushIslandEvent(nextMuted ? 'AUDIO DIBISUKAN' : 'AUDIO AKTIF', nextMuted ? 'warn' : 'good', 2000);
+    }
+  }, [inTauri, pushIslandEvent]);
+
   const handlePickScreenColor = useCallback(async (): Promise<string | null> => {
     if (colorPickerBusyRef.current) return null;
     colorPickerBusyRef.current = true;
@@ -446,6 +469,12 @@ export default function App() {
         audioIsWireless: Boolean(pulse.audioIsWireless),
         wifiConnected: Boolean(pulse.wifiConnected),
         wifiSsid: pulse.wifiSsid.trim(),
+        volumePercent: pulse.volumePercent ?? volumePercentRef.current,
+        audioMuted: Boolean(pulse.audioMuted),
+        ramUsedPercent: pulse.ramUsedPercent ?? null,
+        ramUsedGb: pulse.ramUsedGb ?? null,
+        ramTotalGb: pulse.ramTotalGb ?? null,
+        cpuPercent: pulse.cpuPercent ?? null,
       });
 
       // 1. Real TWS / Bluetooth / Speaker audio output alerts
@@ -1487,6 +1516,7 @@ export default function App() {
     onClearShelf: () => void;
     onUpdateToolsState: (next: ToolsWorkspaceState) => void;
     onToggleKeepAwake: () => void;
+    onToggleMute: () => void;
     onPickScreenColor: () => Promise<string | null>;
     onNotifyIsland: (label: string, tone?: IslandEvent['tone']) => void;
   } | null>(null);
@@ -1516,6 +1546,7 @@ export default function App() {
     onClearShelf: () => setShelfItems([]),
     onUpdateToolsState: (next) => setToolsState(next),
     onToggleKeepAwake: handleToggleKeepAwake,
+    onToggleMute: handleToggleMute,
     onPickScreenColor: handlePickScreenColor,
     onNotifyIsland: (label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200),
   };
@@ -1607,6 +1638,9 @@ export default function App() {
           break;
         case 'toggle_keep_awake':
           h.onToggleKeepAwake();
+          break;
+        case 'toggle_mute':
+          h.onToggleMute();
           break;
         case 'pick_screen_color':
           h.onPickScreenColor();
@@ -1734,6 +1768,7 @@ export default function App() {
           onRemoveShelfItem={(id) => setShelfItems((prev) => prev.filter((i) => i.id !== id))}
           onUpdateToolsState={setToolsState}
           onToggleKeepAwake={handleToggleKeepAwake}
+          onToggleMute={handleToggleMute}
           onPickScreenColor={handlePickScreenColor}
           onNotifyIsland={(label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200)}
         />

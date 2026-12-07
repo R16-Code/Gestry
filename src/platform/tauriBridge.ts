@@ -36,6 +36,11 @@ export interface WindowsSystemPulse {
   batteryPercent: number | null;
   isCharging: boolean;
   volumePercent: number | null;
+  audioMuted: boolean;
+  ramUsedPercent: number | null;
+  ramUsedGb: number | null;
+  ramTotalGb: number | null;
+  cpuPercent: number | null;
 }
 
 export interface InstalledApp {
@@ -119,6 +124,7 @@ export type IslandActionMessage =
   | { type: 'clear_shelf' }
   | { type: 'update_tools_state'; toolsState: ToolsWorkspaceState }
   | { type: 'toggle_keep_awake' }
+  | { type: 'toggle_mute' }
   | { type: 'pick_screen_color' }
   | { type: 'notify_island'; label: string; tone?: IslandEvent['tone'] };
 
@@ -400,6 +406,15 @@ export async function getKeepAwake(): Promise<boolean> {
     return await invoke<boolean>('get_keep_awake');
   } catch {
     return false;
+  }
+}
+
+export async function toggleWindowsMute(): Promise<boolean | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<boolean>('toggle_windows_mute');
+  } catch {
+    return null;
   }
 }
 

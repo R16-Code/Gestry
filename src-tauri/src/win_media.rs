@@ -25,6 +25,11 @@ pub struct WindowsSystemPulse {
     pub battery_percent: Option<u8>,
     pub is_charging: bool,
     pub volume_percent: Option<u8>,
+    pub audio_muted: bool,
+    pub ram_used_percent: Option<u8>,
+    pub ram_used_gb: Option<f32>,
+    pub ram_total_gb: Option<f32>,
+    pub cpu_percent: Option<u8>,
 }
 
 #[cfg(windows)]
@@ -45,7 +50,7 @@ mod platform_impl {
         Storage::Streams::DataReader,
         Win32::{
             Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
-            Foundation::{HWND, POINT},
+            Foundation::{BOOL, FILETIME, HWND, POINT},
             Graphics::Gdi::{GetDC, GetPixel, ReleaseDC},
             Media::Audio::{
                 eConsole, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator,
@@ -59,6 +64,8 @@ mod platform_impl {
                     GetSystemPowerStatus, SetThreadExecutionState, ES_CONTINUOUS,
                     ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SYSTEM_POWER_STATUS,
                 },
+                SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
+                Threading::GetSystemTimes,
             },
             UI::{
                 Input::KeyboardAndMouse::{
@@ -74,8 +81,13 @@ mod platform_impl {
     };
 
     static THUMB_CACHE: OnceLock<Mutex<(String, Option<String>)>> = OnceLock::new();
+    static PREV_CPU_TIMES: OnceLock<Mutex<(u64, u64, u64)>> = OnceLock::new();
     static KEEP_AWAKE_ACTIVE: AtomicBool = AtomicBool::new(false);
     static KEEP_AWAKE_THREAD: OnceLock<()> = OnceLock::new();
+
+    fn filetime_to_u64(ft: FILETIME) -> u64 {
+        ((ft.dwHighDateTime as u64) << 32) | (ft.dwLowDateTime as u64)
+    }
 
     fn encode_base64_bytes(input: &[u8]) -> String {
         const TABLE: &[u8; 64] =
@@ -327,6 +339,18 @@ mod platform_impl {
         })
     }
 
+    pub fn toggle_system_mute_sync() -> Result<bool, String> {
+        with_endpoint_volume(|endpoint| {
+            let currently_muted = unsafe { endpoint.GetMute() }
+                .map_err(|e| e.to_string())?
+                .as_bool();
+            let next = !currently_muted;
+            unsafe { endpoint.SetMute(BOOL::from(next), std::ptr::null()) }
+                .map_err(|e| e.to_string())?;
+            Ok(next)
+        })
+    }
+
     pub fn scroll_os_sync(delta: i32) -> Result<(), String> {
         let input = INPUT {
             r#type: INPUT_MOUSE,
@@ -423,6 +447,9 @@ mod platform_impl {
                             pulse.volume_percent =
                                 Some((scalar.clamp(0.0, 1.0) * 100.0).round() as u8);
                         }
+                        if let Ok(muted) = endpoint.GetMute() {
+                            pulse.audio_muted = muted.as_bool();
+                        }
                     }
                 }
             }
@@ -455,6 +482,57 @@ mod platform_impl {
             }
             pulse.is_charging =
                 power.ACLineStatus == 1 || (power.BatteryFlag != 255 && (power.BatteryFlag & 8) != 0);
+        }
+
+        // 5. System RAM Usage (GlobalMemoryStatusEx)
+        let mut mem = MEMORYSTATUSEX {
+            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+            ..Default::default()
+        };
+        if unsafe { GlobalMemoryStatusEx(&mut mem) }.is_ok() && mem.ullTotalPhys > 0 {
+            let total_gb = (mem.ullTotalPhys as f64) / (1024.0 * 1024.0 * 1024.0);
+            let used_bytes = mem.ullTotalPhys.saturating_sub(mem.ullAvailPhys);
+            let used_gb = (used_bytes as f64) / (1024.0 * 1024.0 * 1024.0);
+            let pct = ((used_bytes as f64 / mem.ullTotalPhys as f64) * 100.0)
+                .round()
+                .clamp(0.0, 100.0) as u8;
+            pulse.ram_used_percent = Some(pct);
+            pulse.ram_used_gb = Some(((used_gb * 10.0).round() / 10.0) as f32);
+            pulse.ram_total_gb = Some(((total_gb * 10.0).round() / 10.0) as f32);
+        }
+
+        // 6. System CPU Usage (GetSystemTimes delta; kernel_time includes idle_time on Windows)
+        let mut idle_ft = FILETIME::default();
+        let mut kernel_ft = FILETIME::default();
+        let mut user_ft = FILETIME::default();
+        if unsafe {
+            GetSystemTimes(
+                Some(&mut idle_ft),
+                Some(&mut kernel_ft),
+                Some(&mut user_ft),
+            )
+        }
+        .is_ok()
+        {
+            let idle = filetime_to_u64(idle_ft);
+            let kernel = filetime_to_u64(kernel_ft);
+            let user = filetime_to_u64(user_ft);
+            let prev_lock = PREV_CPU_TIMES.get_or_init(|| Mutex::new((idle, kernel, user)));
+            if let Ok(mut guard) = prev_lock.lock() {
+                let (prev_idle, prev_kernel, prev_user) = *guard;
+                *guard = (idle, kernel, user);
+                let d_idle = idle.saturating_sub(prev_idle);
+                let d_kernel = kernel.saturating_sub(prev_kernel);
+                let d_user = user.saturating_sub(prev_user);
+                let d_total = d_kernel.saturating_add(d_user);
+                if d_total > 0 {
+                    let busy = d_total.saturating_sub(d_idle);
+                    let cpu_pct = ((busy as f64 / d_total as f64) * 100.0)
+                        .round()
+                        .clamp(0.0, 100.0) as u8;
+                    pulse.cpu_percent = Some(cpu_pct);
+                }
+            }
         }
 
         pulse
@@ -586,6 +664,10 @@ mod platform_impl {
         Ok(percent.min(100))
     }
 
+    pub fn toggle_system_mute_sync() -> Result<bool, String> {
+        Ok(false)
+    }
+
     pub fn scroll_os_sync(_delta: i32) -> Result<(), String> {
         Ok(())
     }
@@ -612,5 +694,5 @@ mod platform_impl {
 pub use platform_impl::{
     control_media_sync, get_keep_awake_sync, get_media_session_sync, get_system_pulse_sync,
     get_system_volume_sync, pick_screen_color_sync, scroll_os_sync, set_keep_awake_sync,
-    set_system_volume_sync, start_global_hotkey_listener,
+    set_system_volume_sync, start_global_hotkey_listener, toggle_system_mute_sync,
 };

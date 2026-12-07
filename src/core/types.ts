@@ -20,6 +20,12 @@ export interface SystemStatusSummary {
   audioIsWireless: boolean;
   wifiConnected: boolean;
   wifiSsid: string;
+  volumePercent?: number | null;
+  audioMuted?: boolean;
+  ramUsedPercent?: number | null;
+  ramUsedGb?: number | null;
+  ramTotalGb?: number | null;
+  cpuPercent?: number | null;
 }
 
 export interface IslandEvent {

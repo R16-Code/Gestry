@@ -214,6 +214,7 @@ export function IslandWindowApp() {
         onRemoveShelfItem={(id) => emitIslandAction({ type: 'remove_shelf', id })}
         onUpdateToolsState={(toolsState) => emitIslandAction({ type: 'update_tools_state', toolsState })}
         onToggleKeepAwake={() => emitIslandAction({ type: 'toggle_keep_awake' })}
+        onToggleMute={() => emitIslandAction({ type: 'toggle_mute' })}
         onPickScreenColor={async () => {
           await emitIslandAction({ type: 'pick_screen_color' });
           return null;

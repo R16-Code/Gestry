@@ -14,7 +14,8 @@ use tauri_plugin_opener::OpenerExt;
 use win_media::{
     control_media_sync, get_keep_awake_sync, get_media_session_sync, get_system_pulse_sync,
     get_system_volume_sync, pick_screen_color_sync, scroll_os_sync, set_keep_awake_sync,
-    set_system_volume_sync, start_global_hotkey_listener, WindowsMediaInfo, WindowsSystemPulse,
+    set_system_volume_sync, start_global_hotkey_listener, toggle_system_mute_sync, WindowsMediaInfo,
+    WindowsSystemPulse,
 };
 
 const DASHBOARD_DEFAULT_W: f64 = 960.0;
@@ -26,7 +27,7 @@ const ISLAND_COLLAPSED_H: f64 = 52.0;
 const ISLAND_HOVER_W: f64 = 436.0;
 const ISLAND_HOVER_H: f64 = 58.0;
 const ISLAND_EXPANDED_W: f64 = 448.0;
-const ISLAND_EXPANDED_H: f64 = 384.0;
+const ISLAND_EXPANDED_H: f64 = 432.0;
 
 struct IslandLayoutState(Mutex<(String, String)>);
 
@@ -181,6 +182,13 @@ async fn get_windows_volume() -> Result<u8, String> {
 #[tauri::command]
 async fn set_windows_volume(percent: u8) -> Result<u8, String> {
     tauri::async_runtime::spawn_blocking(move || set_system_volume_sync(percent))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn toggle_windows_mute() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(toggle_system_mute_sync)
         .await
         .map_err(|e| e.to_string())?
 }
@@ -936,6 +944,7 @@ pub fn run() {
             control_windows_media,
             get_windows_volume,
             set_windows_volume,
+            toggle_windows_mute,
             scroll_windows_os,
             open_external_target,
             inspect_dropped_file,
