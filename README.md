@@ -6,7 +6,7 @@
 
 **Dynamic Island Always-On-Top, Kontrol Gestur Udara & Asisten Aktivitas Harian untuk Windows**
 
-[![Version](https://img.shields.io/badge/version-0.2.0--beta-D4FF00?style=flat-square&labelColor=141412)](https://github.com/R16-Code/Gestry/releases/latest)
+[![Version](https://img.shields.io/badge/version-0.2.1--beta-D4FF00?style=flat-square&labelColor=141412)](https://github.com/R16-Code/Gestry/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4?style=flat-square&labelColor=141412)](https://github.com/R16-Code/Gestry/releases/latest)
 [![Stack](https://img.shields.io/badge/built%20with-Tauri%20v2%20%2B%20React%2019%20%2B%20Rust-39FF88?style=flat-square&labelColor=141412)](#tech-stack)
 [![Privacy](https://img.shields.io/badge/camera-100%25%20local%20offline-FFB800?style=flat-square&labelColor=141412)](#privasi--keamanan)
@@ -38,7 +38,7 @@
 
 | Fitur | Ringkasan Kemampuan |
 | :--- | :--- |
-| **Dynamic Island 2.0** | Kapsul *always-on-top* dengan hover-expand **Album Art + judul lagu lengkap + kontrol cepat**, bar volume keyboard *inline*, **8 ekspresi mata adaptif OS** (charger, baterai, Wi-Fi, TWS, timer, pengingat), mode **Auto-Peek Slim**, 3 posisi layar, `Alt + G`, dan **5 tab** (**Utama**, **Timer**, **AI**, **Shelf**, **Tools**). |
+| **Dynamic Island 2.0 (Living Standby)** | Kapsul *always-on-top* yang tetap hidup saat standby dengan **mata mini interaktif (kedip, lirik, *micro-personality* spontan)**, jam *real-time*, status baterai/`AWAKE`, hover-expand **Album Art + judul lengkap + kontrol cepat**, bar volume *inline*, **8 ekspresi mata adaptif OS**, mode **Auto-Peek Slim**, 3 posisi layar, `Alt + G`, dan **5 tab** (**Utama**, **Timer**, **AI**, **Shelf**, **Tools**). |
 | **Mode Aktivitas (Multi-App)** | Buat preset kerja (misalnya *Mode Kerja*, *Mode Kuliah*) untuk meluncurkan banyak aplikasi Windows sekaligus via `shell:AppsFolder`, opsional Timer Fokus & Peek Guard, pin ke **Ringkasan**, serta dapat dipasang langsung ke **gestur tangan 1–4 jari**. |
 | **Kontrol Gestur Udara** | Ditenagai **MediaPipe** lokal: jepit ibu jari-telunjuk lalu naik-turunkan tangan untuk mengatur volume speaker Windows (*Core Audio*), plus pemetaan bebas telapak terbuka, geser kiri/kanan, dan pose `1–4` jari. Saat *Kontrol Gestur* dimatikan, **Volume Jepit ikut terkunci**—hanya gestur pembangun (`Nyalakan / Matikan Gestur`) yang tetap aktif. |
 | **Windows SMTC, Daya, TWS & Wi-Fi** | Mendeteksi lagu/video aktif plus **Album Art** dari **Spotify, Chrome, YouTube, Netflix, atau VLC** tanpa login, status **baterai/charger laptop**, koneksi **TWS Bluetooth** & **Wi-Fi** *real-time*, **Single-Instance window focus**, **Onboarding 3 langkah**, serta opsi **Auto-Start Windows**. |
@@ -55,14 +55,14 @@
 
 ### Rilis Biner (Windows 10 / 11 64-bit)
 
-1. Unduh installer terbaru **`Gestry_0.2.0_x64-setup.exe`** (`2.37 MB`) dari halaman [**GitHub Releases**](https://github.com/R16-Code/Gestry/releases/latest) atau [**Website Gestry**](https://gestry.vercel.app/#unduh).
+1. Unduh installer terbaru **`Gestry_0.2.1_x64-setup.exe`** (`2.37 MB`) dari halaman [**GitHub Releases**](https://github.com/R16-Code/Gestry/releases/latest) atau [**Website Gestry**](https://gestry.vercel.app/#unduh).
 2. Jalankan installer dan ikuti panduan hingga selesai. Saat pertama kali dibuka, Gestry menyediakan **panduan cepat 3 langkah** untuk memilih posisi Dynamic Island dan preferensi awal.
 3. Tekan `Alt + G` kapan saja untuk menyembunyikan atau memunculkan Dynamic Island, dan Gestry akan tetap siap di **System Tray**.
 
 <details>
 <summary>Catatan Windows Defender SmartScreen</summary>
 
-Karena rilis open-source `v0.2.0` saat ini belum menggunakan sertifikat *Code Signing* berbayar, Windows dapat menampilkan dialog *"Windows protected your PC"* pada peluncuran pertama. Klik **More info** lalu pilih **Run anyway** untuk melanjutkan, atau *build* langsung dari kode sumber menggunakan langkah di bawah.
+Karena rilis open-source `v0.2.1` saat ini belum menggunakan sertifikat *Code Signing* berbayar, Windows dapat menampilkan dialog *"Windows protected your PC"* pada peluncuran pertama. Klik **More info** lalu pilih **Run anyway** untuk melanjutkan, atau *build* langsung dari kode sumber menggunakan langkah di bawah.
 
 </details>
 
@@ -125,7 +125,7 @@ npm run desktop:build
 
 Output *build* desktop:
 - Executable mandiri: `src-tauri/target/release/gestry.exe`
-- Installer Windows (NSIS): `src-tauri/target/release/bundle/nsis/Gestry_0.2.0_x64-setup.exe`
+- Installer Windows (NSIS): `src-tauri/target/release/bundle/nsis/Gestry_0.2.1_x64-setup.exe`
 
 ```powershell
 # Menjalankan atau mem-build landing page (folder website/)

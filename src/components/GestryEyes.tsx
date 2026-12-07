@@ -26,7 +26,8 @@ interface GestryEyesProps {
   isHovered?: boolean;
   isDragHover?: boolean;
   interactive?: boolean;
-  size?: 'sm' | 'md' | 'lg';
+  onPoke?: () => void;
+  size?: 'xs' | 'sm' | 'md' | 'lg';
 }
 
 export function GestryEyes({
@@ -42,14 +43,17 @@ export function GestryEyes({
   isHovered = false,
   isDragHover = false,
   interactive = false,
+  onPoke,
   size = 'sm',
 }: GestryEyesProps) {
   const [blinkPhase, setBlinkPhase] = useState<0 | 1 | 2>(0);
   const [saccade, setSaccade] = useState({ x: 0, y: 0 });
   const [animTick, setAnimTick] = useState(0);
-  const [pokeReaction, setPokeReaction] = useState<'wink' | 'happy' | null>(null);
+  const [pokeReaction, setPokeReaction] = useState<'wink' | 'happy' | 'curious' | null>(null);
+  const [idleQuirk, setIdleQuirk] = useState<'wink' | 'happy' | 'curious' | 'sleepy' | null>(null);
 
-  const nextPokeRef = useRef<'wink' | 'happy'>('wink');
+  const nextPokeRef = useRef<'wink' | 'happy' | 'curious'>('wink');
+  const nextQuirkIdxRef = useRef(0);
   const pokeTimerRef = useRef<number | null>(null);
 
   const skipBlink =
@@ -59,7 +63,8 @@ export function GestryEyes({
     mood === 'gesture' ||
     isDragHover ||
     Boolean(eventReaction) ||
-    pokeReaction !== null;
+    pokeReaction !== null ||
+    idleQuirk !== null;
 
   // Smooth 2-step blink + occasional double blink
   useEffect(() => {
@@ -127,7 +132,8 @@ export function GestryEyes({
     !isThinking &&
     !handDetected &&
     !eventReaction &&
-    pokeReaction === null;
+    pokeReaction === null &&
+    idleQuirk === null;
 
   useEffect(() => {
     if (!canSaccade) {
@@ -166,6 +172,57 @@ export function GestryEyes({
     };
   }, [canSaccade]);
 
+  // Spontaneous idle micro-personality (wink, curious glance, warm arch, late-night sleepy)
+  const canQuirk =
+    mood === 'idle' &&
+    !calmMode &&
+    !isHovered &&
+    !isDragHover &&
+    !isThinking &&
+    !handDetected &&
+    !isPlayingMusic &&
+    !eventReaction &&
+    pokeReaction === null;
+
+  useEffect(() => {
+    if (!canQuirk) {
+      setIdleQuirk(null);
+      return;
+    }
+
+    const timers: number[] = [];
+    let cancelled = false;
+
+    const scheduleQuirk = () => {
+      const waitMs = 11_000 + Math.random() * 7_000;
+      const t1 = window.setTimeout(() => {
+        if (cancelled) return;
+        const hour = new Date().getHours();
+        const pool: ('wink' | 'happy' | 'curious' | 'sleepy')[] =
+          hour >= 23 || hour < 5
+            ? ['sleepy', 'curious', 'wink', 'sleepy', 'happy']
+            : ['curious', 'wink', 'happy'];
+        const chosen = pool[nextQuirkIdxRef.current % pool.length];
+        nextQuirkIdxRef.current += 1;
+        setIdleQuirk(chosen);
+
+        const t2 = window.setTimeout(() => {
+          if (cancelled) return;
+          setIdleQuirk(null);
+          scheduleQuirk();
+        }, 1700);
+        timers.push(t2);
+      }, waitMs);
+      timers.push(t1);
+    };
+
+    scheduleQuirk();
+    return () => {
+      cancelled = true;
+      timers.forEach((id) => window.clearTimeout(id));
+    };
+  }, [canQuirk]);
+
   // Lightweight animation tick active only when an animated state is shown
   const needsAnimTick =
     isPlayingMusic ||
@@ -175,7 +232,8 @@ export function GestryEyes({
     mood === 'focus_break' ||
     isDragHover ||
     Boolean(eventReaction) ||
-    pokeReaction !== null;
+    pokeReaction !== null ||
+    idleQuirk !== null;
 
   useEffect(() => {
     if (!needsAnimTick) {
@@ -196,18 +254,21 @@ export function GestryEyes({
     };
   }, []);
 
-  const triggerPoke = () => {
+  const triggerPoke = (e?: React.MouseEvent | React.KeyboardEvent) => {
+    e?.stopPropagation();
     if (!interactive) return;
     const reaction = nextPokeRef.current;
-    nextPokeRef.current = reaction === 'wink' ? 'happy' : 'wink';
+    nextPokeRef.current =
+      reaction === 'wink' ? 'happy' : reaction === 'happy' ? 'curious' : 'wink';
     setPokeReaction(reaction);
+    onPoke?.();
     if (pokeTimerRef.current !== null) {
       window.clearTimeout(pokeTimerRef.current);
     }
     pokeTimerRef.current = window.setTimeout(() => {
       setPokeReaction(null);
       pokeTimerRef.current = null;
-    }, 700);
+    }, 850);
   };
 
   const dimensions =
@@ -215,7 +276,9 @@ export function GestryEyes({
       ? { width: 140, height: 60 }
       : size === 'md'
         ? { width: 76, height: 32 }
-        : { width: 56, height: 24 };
+        : size === 'xs'
+          ? { width: 40, height: 17 }
+          : { width: 56, height: 24 };
 
   const clamp = (val: number, min: number, max: number) => Math.max(min, Math.min(max, val));
   const rawTx = calmMode ? 0 : clamp(gazeX, -1, 1) * 6;
@@ -457,7 +520,9 @@ export function GestryEyes({
       );
     }
 
-    if (pokeReaction === 'wink') {
+    const activeQuirk = pokeReaction ?? idleQuirk;
+
+    if (activeQuirk === 'wink') {
       return (
         <g style={{ filter: 'drop-shadow(0 0 2.5px rgba(212, 255, 0, 0.45))' }}>
           {renderSolidBlock(14, 8, 22, 20, 5, '#D4FF00', { glint: true })}
@@ -473,7 +538,47 @@ export function GestryEyes({
       );
     }
 
-    if (mood === 'gesture' || pokeReaction === 'happy') {
+    if (activeQuirk === 'curious') {
+      return (
+        <g
+          style={{
+            transform: 'translate(3px, -1px)',
+            filter: 'drop-shadow(0 0 2.5px rgba(245, 242, 235, 0.35))',
+          }}
+        >
+          {renderSolidBlock(13, 6, 23, 23, 5.5, '#F5F2EB', { glint: true, doubleGlint: true })}
+          {renderSolidBlock(49, 13, 21, 13, 4, '#F5F2EB', { glint: true })}
+          <path
+            d="M 12 3 Q 24 0 36 4"
+            stroke="#D4FF00"
+            strokeWidth={2.2}
+            strokeLinecap="round"
+            fill="none"
+          />
+        </g>
+      );
+    }
+
+    if (activeQuirk === 'sleepy') {
+      const zFloat = animTick % 2 === 1 ? -2 : 0;
+      return (
+        <g style={{ filter: 'drop-shadow(0 0 2px rgba(181, 176, 164, 0.3))' }}>
+          <rect x={14} y={16} width={22} height={8} rx={3.5} fill="#B5B0A4" />
+          <rect x={48} y={16} width={22} height={8} rx={3.5} fill="#B5B0A4" />
+          <path
+            d="M 70 6 H 79 L 70 14 H 79"
+            transform={`translate(0, ${zFloat})`}
+            stroke="#D4FF00"
+            strokeWidth={2.2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+        </g>
+      );
+    }
+
+    if (mood === 'gesture' || activeQuirk === 'happy') {
       const bounce = animTick % 2 === 1 ? -2 : 0;
       return (
         <g style={{ filter: 'drop-shadow(0 0 2.5px rgba(212, 255, 0, 0.45))' }}>
@@ -661,13 +766,13 @@ export function GestryEyes({
       height={dimensions.height}
       viewBox="0 0 84 36"
       fill="none"
-      onClick={interactive ? triggerPoke : undefined}
+      onClick={interactive ? (e) => triggerPoke(e) : undefined}
       onKeyDown={
         interactive
           ? (e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
-                triggerPoke();
+                triggerPoke(e);
               }
             }
           : undefined

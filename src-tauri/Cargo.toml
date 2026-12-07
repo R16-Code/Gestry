@@ -1,6 +1,6 @@
 [package]
 name = "gestry"
-version = "0.2.0"
+version = "0.2.1"
 description = "Dark Neo-Brutalist Daily Activity Companion, Always-On-Top Dynamic Island & Windows Media Sync"
 authors = ["Gestry"]
 edition = "2021"

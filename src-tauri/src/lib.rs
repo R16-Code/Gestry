@@ -19,8 +19,8 @@ use win_media::{
 
 const DASHBOARD_DEFAULT_W: f64 = 960.0;
 const DASHBOARD_DEFAULT_H: f64 = 600.0;
-const ISLAND_SLIM_W: f64 = 168.0;
-const ISLAND_SLIM_H: f64 = 24.0;
+const ISLAND_SLIM_W: f64 = 208.0;
+const ISLAND_SLIM_H: f64 = 32.0;
 const ISLAND_COLLAPSED_W: f64 = 356.0;
 const ISLAND_COLLAPSED_H: f64 = 52.0;
 const ISLAND_HOVER_W: f64 = 436.0;

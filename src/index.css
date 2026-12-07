@@ -163,6 +163,34 @@ body {
   animation: gestryMarquee 7.5s linear infinite alternate;
 }
 
+@keyframes gestryColonPulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.28;
+  }
+}
+
+.island-colon-pulse {
+  animation: gestryColonPulse 2s ease-in-out infinite;
+}
+
+@keyframes gestryStandbyGlow {
+  0%,
+  100% {
+    box-shadow: 4px 4px 0px #000000, 0 0 12px rgba(212, 255, 0, 0.08);
+  }
+  50% {
+    box-shadow: 4px 4px 0px #000000, 0 0 18px rgba(212, 255, 0, 0.22);
+  }
+}
+
+.island-standby-glow {
+  animation: gestryStandbyGlow 4.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .island-shell,
   .brutal-btn,
@@ -170,7 +198,9 @@ body {
     transition: none !important;
   }
   .island-eq-bar,
-  .island-marquee-track {
+  .island-marquee-track,
+  .island-colon-pulse,
+  .island-standby-glow {
     animation: none !important;
   }
 }

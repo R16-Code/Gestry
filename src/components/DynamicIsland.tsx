@@ -225,8 +225,27 @@ export function DynamicIsland({
   const [hoverGrace, setHoverGrace] = useState(false);
   const hoverGraceTimerRef = useRef<number | null>(null);
   const [islandPointerGaze, setIslandPointerGaze] = useState({ x: 0, y: 0 });
+  const [nowClock, setNowClock] = useState(() => {
+    const d = new Date();
+    return {
+      hh: String(d.getHours()).padStart(2, '0'),
+      mm: String(d.getMinutes()).padStart(2, '0'),
+    };
+  });
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const aiListRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const syncClock = () => {
+      const d = new Date();
+      setNowClock({
+        hh: String(d.getHours()).padStart(2, '0'),
+        mm: String(d.getMinutes()).padStart(2, '0'),
+      });
+    };
+    const id = window.setInterval(syncClock, 10_000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     if (drawerTab === 'ai' && aiListRef.current) {
@@ -426,7 +445,7 @@ export function DynamicIsland({
   })();
 
   const pillWidth = isSlimMode
-    ? 'w-[152px]'
+    ? 'w-[196px]'
     : expanded
       ? 'w-[min(94vw,436px)]'
       : isHoverRich
@@ -567,8 +586,14 @@ export function DynamicIsland({
       ? 'border-[#D4FF00]'
       : isAudioPlaying
         ? 'border-[#39FF88]'
-        : 'border-[#383732]'
+        : keepAwakeEnabled
+          ? 'border-[#D4FF00]/80'
+          : 'border-[#4A4942]'
     : borderColorClass;
+
+  const hasBatteryPct = typeof systemStatus?.batteryPercent === 'number';
+  const batteryPct = systemStatus?.batteryPercent ?? null;
+  const batteryCharging = Boolean(systemStatus?.isCharging);
 
   return (
     <div className={`fixed ${outerPosClass} z-50 flex flex-col items-center`}>
@@ -597,65 +622,100 @@ export function DynamicIsland({
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`group island-shell overflow-hidden ${pillWidth} ${shellShapeClass} ${slimBorderColor} bg-[#111110] text-[#F5F2EB] shadow-[4px_4px_0px_#000000]`}
+        className={`group island-shell overflow-hidden ${pillWidth} ${shellShapeClass} ${slimBorderColor} ${
+          isSlimMode ? 'island-standby-glow' : ''
+        } bg-[#111110] text-[#F5F2EB] shadow-[4px_4px_0px_#000000]`}
       >
         {isSlimMode ? (
-          <button
-            type="button"
-            onClick={() => {
-              setHoverGrace(true);
-              setIslandHovered(true);
-            }}
-            aria-label="Munculkan Dynamic Island"
-            className="w-full h-[18px] px-3 flex items-center justify-between gap-2 cursor-pointer"
-          >
-            <div className="flex items-center gap-1">
-              <span
-                className={`w-2 h-1 rounded-[1px] ${
-                  isAudioPlaying ? 'bg-[#39FF88]' : focusActive ? 'bg-[#D4FF00]' : 'bg-[#F5F2EB]'
-                }`}
-              />
-              <span
-                className={`w-2 h-1 rounded-[1px] ${
-                  isAudioPlaying ? 'bg-[#39FF88]' : focusActive ? 'bg-[#D4FF00]' : 'bg-[#F5F2EB]'
-                }`}
-              />
-            </div>
-
-            {focusActive ? (
-              <span className="font-mono-num text-[10px] font-bold text-[#D4FF00] leading-none">
-                {formatClock(focusRemainingSec)}
-              </span>
-            ) : isAudioPlaying ? (
-              <span className="font-mono-num text-[9px] font-bold text-[#39FF88] leading-none">
-                PLAYING
-              </span>
-            ) : (
-              <span className="w-8 h-[2px] rounded-full bg-[#383732]" />
-            )}
-
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                !cameraActive || isPaused
-                  ? 'bg-[#5A5851]'
-                  : isAudioPlaying
-                    ? 'bg-[#39FF88]'
-                    : 'bg-[#D4FF00]'
-              }`}
+          <div className="w-full h-[26px] px-2.5 flex items-center justify-between gap-2">
+            <GestryEyes
+              mood={companionState}
+              eventReaction={eyeEventReaction}
+              gazeX={gazeX}
+              gazeY={gazeY}
+              peekDirection={peekDirection}
+              calmMode={calmMode}
+              handDetected={isHandSignaling}
+              isPlayingMusic={isAudioPlaying}
+              isThinking={aiBusy}
+              isHovered={islandHovered}
+              isDragHover={isDragHovering}
+              interactive={true}
+              size="xs"
             />
-          </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setHoverGrace(true);
+                setIslandHovered(true);
+              }}
+              aria-label="Munculkan Dynamic Island"
+              className="flex-1 min-w-0 h-full flex items-center justify-between gap-1.5 cursor-pointer"
+            >
+              <div className="min-w-0 flex-1 flex items-center justify-center">
+                {focusActive ? (
+                  <span className="font-mono-num text-[11px] font-extrabold text-[#D4FF00] leading-none">
+                    {formatClock(focusRemainingSec)}
+                  </span>
+                ) : isAudioPlaying ? (
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    <span className="inline-flex items-end gap-[1.5px] h-2.5 shrink-0" aria-hidden="true">
+                      <span className="island-eq-bar w-[2px] h-1.5 bg-[#39FF88]" style={{ animationDelay: '0ms' }} />
+                      <span className="island-eq-bar w-[2px] h-2.5 bg-[#39FF88]" style={{ animationDelay: '180ms' }} />
+                      <span className="island-eq-bar w-[2px] h-1.5 bg-[#39FF88]" style={{ animationDelay: '340ms' }} />
+                    </span>
+                    <span className="font-mono-num text-[9px] font-bold text-[#39FF88] truncate max-w-[64px] leading-none">
+                      {currentTrack?.title || sourceLabel}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="font-mono-num text-[11px] font-bold tracking-wider text-[#F5F2EB] leading-none">
+                    {nowClock.hh}
+                    <span className="island-colon-pulse text-[#D4FF00]">:</span>
+                    {nowClock.mm}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                {keepAwakeEnabled ? (
+                  <span className="font-mono-num text-[8px] font-extrabold text-[#D4FF00] leading-none">
+                    AWAKE
+                  </span>
+                ) : hasBatteryPct && batteryPct !== null ? (
+                  <span
+                    className={`font-mono-num text-[9px] font-bold leading-none ${
+                      batteryPct <= 20 && !batteryCharging
+                        ? 'text-[#FF4D2E]'
+                        : batteryCharging
+                          ? 'text-[#39FF88]'
+                          : 'text-[#B5B0A4]'
+                    }`}
+                  >
+                    {batteryPct}%{batteryCharging ? '⚡' : ''}
+                  </span>
+                ) : null}
+
+                <span
+                  aria-hidden="true"
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    cameraActive && !isPaused
+                      ? 'bg-[#39FF88] animate-pulse'
+                      : focusActive || keepAwakeEnabled
+                        ? 'bg-[#D4FF00]'
+                        : isAudioPlaying
+                          ? 'bg-[#39FF88]'
+                          : 'bg-[#6E6A60]'
+                  }`}
+                />
+              </div>
+            </button>
+          </div>
         ) : (
           <>
             {/* Top Capsule Bar */}
-            <div className="relative flex items-center justify-between gap-1.5 px-2.5 py-1.5 min-h-[38px]">
-          <button
-            type="button"
-            onClick={toggleExpanded}
-            aria-expanded={expanded}
-            aria-label={expanded ? 'Tutup semua panel Dynamic Island' : 'Buka semua kontrol Dynamic Island'}
-            className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left cursor-pointer rounded-[6px] px-0.5 py-0.5"
-          >
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+            <div className="relative flex items-center justify-between gap-2 px-2.5 py-1.5 min-h-[38px]">
               <GestryEyes
                 mood={
                   isDistractionAlert
@@ -674,100 +734,110 @@ export function DynamicIsland({
                 isThinking={aiBusy}
                 isHovered={islandHovered}
                 isDragHover={isDragHovering}
+                interactive={!expanded}
                 size="sm"
               />
-              {!expanded && livePickingColor && (
-                <span
-                  className="w-[20px] h-[20px] rounded-[4px] border border-[#F2EFE9] shrink-0"
-                  style={{ backgroundColor: livePickingColor }}
-                />
-              )}
-              {!expanded && !livePickingColor && showMusicHero && currentTrack?.thumbnailUrl && (
-                <img
-                  src={currentTrack.thumbnailUrl}
-                  alt={currentTrack.title}
-                  className="w-[22px] h-[22px] rounded-[4px] object-cover border border-[#383732] shrink-0"
-                />
-              )}
-              {expanded ? (
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-xs font-extrabold tracking-tight text-[#F5F2EB]">
-                    GESTRY
-                  </span>
-                  <span
-                    className={`w-2 h-2 rounded-full shrink-0 ${
-                      !cameraActive || isPaused ? 'bg-[#5A5851]' : 'bg-[#39FF88]'
-                    }`}
-                    title={cameraActive ? 'Kamera aktif' : 'Kamera siaga'}
-                  />
-                </div>
-              ) : (
-                <div className="min-w-0 flex-1 overflow-hidden">
-                  <p
-                    className={`${shouldMarquee ? 'island-marquee-track' : 'truncate'} text-[11px] font-bold tracking-wide ${
-                      companionState === 'peek_alert' || isDistractionAlert
-                        ? 'text-[#FF4D2E]'
-                        : showVolume || showGestureBanner || showHoldProgress || isHandSignaling
-                          ? 'text-[#D4FF00]'
-                          : islandEvent
-                            ? islandEvent.tone === 'danger'
-                              ? 'text-[#FF4D2E]'
-                              : islandEvent.tone === 'good'
-                                ? 'text-[#39FF88]'
-                                : islandEvent.tone === 'warn'
-                                  ? 'text-[#FFB800]'
-                                  : 'text-[#D4FF00]'
-                            : contextSlide === 'timer' && focusActive
-                              ? 'text-[#D4FF00]'
-                              : contextSlide === 'music' && isAudioPlaying
-                                ? 'text-[#39FF88]'
-                                : 'text-[#F5F2EB]'
-                    } font-mono-num`}
-                  >
-                    {pillHeadline}
-                  </p>
-                </div>
-              )}
-            </div>
 
-            {!expanded && (
-              <div className="flex items-center gap-1.5 shrink-0">
-                {showHoldProgress ? (
-                  <div className="w-10 h-2 border border-[#F2EFE9] bg-[#1E1E1B] overflow-hidden">
-                    <div
-                      className="h-full bg-[#D4FF00] transition-[width] duration-75"
-                      style={{ width: `${Math.round(holdPreview.progress * 100)}%` }}
+              <button
+                type="button"
+                onClick={toggleExpanded}
+                aria-expanded={expanded}
+                aria-label={expanded ? 'Tutup semua panel Dynamic Island' : 'Buka semua kontrol Dynamic Island'}
+                className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left cursor-pointer rounded-[6px] px-0.5 py-0.5"
+              >
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  {!expanded && livePickingColor && (
+                    <span
+                      className="w-[20px] h-[20px] rounded-[4px] border border-[#F2EFE9] shrink-0"
+                      style={{ backgroundColor: livePickingColor }}
                     />
-                  </div>
-                ) : showVolume && volumeOverlay !== null ? (
-                  <div className="w-14 h-2 rounded-[2px] border border-[#D4FF00] bg-[#1E1E1B] overflow-hidden">
-                    <div
-                      className="h-full bg-[#D4FF00] transition-[width] duration-100"
-                      style={{ width: `${volumeOverlay}%` }}
+                  )}
+                  {!expanded && !livePickingColor && showMusicHero && currentTrack?.thumbnailUrl && (
+                    <img
+                      src={currentTrack.thumbnailUrl}
+                      alt={currentTrack.title}
+                      className="w-[22px] h-[22px] rounded-[4px] object-cover border border-[#383732] shrink-0"
                     />
+                  )}
+                  {expanded ? (
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xs font-extrabold tracking-tight text-[#F5F2EB]">
+                        GESTRY
+                      </span>
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${
+                          !cameraActive || isPaused ? 'bg-[#5A5851]' : 'bg-[#39FF88]'
+                        }`}
+                        title={cameraActive ? 'Kamera aktif' : 'Kamera siaga'}
+                      />
+                    </div>
+                  ) : (
+                    <div className="min-w-0 flex-1 overflow-hidden">
+                      <p
+                        className={`${shouldMarquee ? 'island-marquee-track' : 'truncate'} text-[11px] font-bold tracking-wide ${
+                          companionState === 'peek_alert' || isDistractionAlert
+                            ? 'text-[#FF4D2E]'
+                            : showVolume || showGestureBanner || showHoldProgress || isHandSignaling
+                              ? 'text-[#D4FF00]'
+                              : islandEvent
+                                ? islandEvent.tone === 'danger'
+                                  ? 'text-[#FF4D2E]'
+                                  : islandEvent.tone === 'good'
+                                    ? 'text-[#39FF88]'
+                                    : islandEvent.tone === 'warn'
+                                      ? 'text-[#FFB800]'
+                                      : 'text-[#D4FF00]'
+                                : contextSlide === 'timer' && focusActive
+                                  ? 'text-[#D4FF00]'
+                                  : contextSlide === 'music' && isAudioPlaying
+                                    ? 'text-[#39FF88]'
+                                    : 'text-[#F5F2EB]'
+                        } font-mono-num`}
+                      >
+                        {pillHeadline}
+                      </p>
+                    </div>
+                  )}
+                </div>
+
+                {!expanded && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {showHoldProgress ? (
+                      <div className="w-10 h-2 border border-[#F2EFE9] bg-[#1E1E1B] overflow-hidden">
+                        <div
+                          className="h-full bg-[#D4FF00] transition-[width] duration-75"
+                          style={{ width: `${Math.round(holdPreview.progress * 100)}%` }}
+                        />
+                      </div>
+                    ) : showVolume && volumeOverlay !== null ? (
+                      <div className="w-14 h-2 rounded-[2px] border border-[#D4FF00] bg-[#1E1E1B] overflow-hidden">
+                        <div
+                          className="h-full bg-[#D4FF00] transition-[width] duration-100"
+                          style={{ width: `${volumeOverlay}%` }}
+                        />
+                      </div>
+                    ) : showMusicHero && isAudioPlaying ? (
+                      <span className="inline-flex items-end gap-[2px] h-3" aria-hidden="true">
+                        <span className="island-eq-bar w-[2.5px] h-2 bg-[#39FF88]" style={{ animationDelay: '0ms' }} />
+                        <span className="island-eq-bar w-[2.5px] h-3 bg-[#39FF88]" style={{ animationDelay: '180ms' }} />
+                        <span className="island-eq-bar w-[2.5px] h-2 bg-[#39FF88]" style={{ animationDelay: '340ms' }} />
+                      </span>
+                    ) : (
+                      <span
+                        className={`w-2 h-2 rounded-[2px] border border-[#0B0B0A] ${
+                          !cameraActive || isPaused
+                            ? 'bg-[#5A5851]'
+                            : companionState === 'peek_alert'
+                              ? 'bg-[#FF4D2E]'
+                              : companionState === 'away'
+                                ? 'bg-[#B5B0A4]'
+                                : 'bg-[#39FF88]'
+                        }`}
+                      />
+                    )}
                   </div>
-                ) : showMusicHero && isAudioPlaying ? (
-                  <span className="inline-flex items-end gap-[2px] h-3" aria-hidden="true">
-                    <span className="island-eq-bar w-[2.5px] h-2 bg-[#39FF88]" style={{ animationDelay: '0ms' }} />
-                    <span className="island-eq-bar w-[2.5px] h-3 bg-[#39FF88]" style={{ animationDelay: '180ms' }} />
-                    <span className="island-eq-bar w-[2.5px] h-2 bg-[#39FF88]" style={{ animationDelay: '340ms' }} />
-                  </span>
-                ) : (
-                  <span
-                    className={`w-2 h-2 rounded-[2px] border border-[#0B0B0A] ${
-                      !cameraActive || isPaused
-                        ? 'bg-[#5A5851]'
-                        : companionState === 'peek_alert'
-                          ? 'bg-[#FF4D2E]'
-                          : companionState === 'away'
-                            ? 'bg-[#B5B0A4]'
-                            : 'bg-[#39FF88]'
-                    }`}
-                  />
                 )}
-              </div>
-            )}
-          </button>
+              </button>
 
           {!expanded && (
             <div className="flex items-center gap-1 shrink-0">
