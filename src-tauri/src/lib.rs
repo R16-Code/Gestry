@@ -461,12 +461,20 @@ fn get_island_visible(app: AppHandle) -> bool {
 }
 
 #[tauri::command]
+fn get_dashboard_visible(app: AppHandle) -> bool {
+    app.get_webview_window("main")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false)
+}
+
+#[tauri::command]
 fn show_dashboard(app: AppHandle) -> Result<(), String> {
     if let Some(main_win) = app.get_webview_window("main") {
         position_dashboard_safely(&main_win);
         let _ = main_win.unminimize();
         let _ = main_win.show();
         let _ = main_win.set_focus();
+        let _ = app.emit("gestry://dashboard-visibility", true);
     }
     Ok(())
 }
@@ -475,6 +483,7 @@ fn show_dashboard(app: AppHandle) -> Result<(), String> {
 fn hide_dashboard(app: AppHandle) -> Result<(), String> {
     if let Some(main_win) = app.get_webview_window("main") {
         let _ = main_win.hide();
+        let _ = app.emit("gestry://dashboard-visibility", false);
     }
     Ok(())
 }
@@ -1121,6 +1130,7 @@ pub fn run() {
                         if let Some(main_win) = app.get_webview_window("main") {
                             if main_win.is_visible().unwrap_or(false) {
                                 let _ = main_win.hide();
+                                let _ = app.emit("gestry://dashboard-visibility", false);
                             } else {
                                 let _ = show_dashboard(app.clone());
                             }
@@ -1140,6 +1150,7 @@ pub fn run() {
                 if let WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.hide();
+                    let _ = window.app_handle().emit("gestry://dashboard-visibility", false);
                 }
             }
         })
@@ -1171,6 +1182,7 @@ pub fn run() {
             pick_screen_color,
             list_monitors,
             get_island_visible,
+            get_dashboard_visible,
             get_clipboard_update,
             write_clipboard_text,
             capture_screenshot_to_shelf,

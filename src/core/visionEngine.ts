@@ -21,6 +21,7 @@ export class VisionEngine {
   private handInitPromise: Promise<void> | null = null;
   private wasmFileset: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>> | null = null;
   private lastTimestamp = -1;
+  private lastFaces: FaceBox[] = [];
 
   async initFace(onStatus?: (msg: string) => void): Promise<void> {
     if (this.faceDetector) return;
@@ -97,7 +98,7 @@ export class VisionEngine {
     return this.handInitPromise;
   }
 
-  detect(video: HTMLVideoElement, detectHands: boolean): VisionSample | null {
+  detect(video: HTMLVideoElement, detectHands: boolean, detectFace = true): VisionSample | null {
     if (!this.faceDetector || video.readyState < 2 || video.videoWidth === 0) {
       return null;
     }
@@ -109,24 +110,28 @@ export class VisionEngine {
     const vw = video.videoWidth;
     const vh = video.videoHeight;
 
-    const faceResult = this.faceDetector.detectForVideo(video, ts);
-    const faces: FaceBox[] = (faceResult.detections ?? [])
-      .map((det) => {
-        const box = det.boundingBox;
-        const kp = det.keypoints ?? [];
-        const nose = kp[2];
-        const x = box ? box.originX / vw : (nose?.x ?? 0.5) - 0.1;
-        const y = box ? box.originY / vh : (nose?.y ?? 0.45) - 0.12;
-        const width = box ? box.width / vw : 0.2;
-        const height = box ? box.height / vh : 0.24;
-        const noseX = nose?.x ?? x + width / 2;
-        const noseY = nose?.y ?? y + height * 0.48;
-        const score = det.categories?.[0]?.score ?? 0.8;
+    let faces = this.lastFaces;
+    if (detectFace) {
+      const faceResult = this.faceDetector.detectForVideo(video, ts);
+      faces = (faceResult.detections ?? [])
+        .map((det) => {
+          const box = det.boundingBox;
+          const kp = det.keypoints ?? [];
+          const nose = kp[2];
+          const x = box ? box.originX / vw : (nose?.x ?? 0.5) - 0.1;
+          const y = box ? box.originY / vh : (nose?.y ?? 0.45) - 0.12;
+          const width = box ? box.width / vw : 0.2;
+          const height = box ? box.height / vh : 0.24;
+          const noseX = nose?.x ?? x + width / 2;
+          const noseY = nose?.y ?? y + height * 0.48;
+          const score = det.categories?.[0]?.score ?? 0.8;
 
-        return { x, y, width, height, noseX, noseY, score };
-      })
-      .filter((f) => f.width > 0.045 && f.height > 0.045)
-      .sort((a, b) => b.width * b.height - a.width * a.height);
+          return { x, y, width, height, noseX, noseY, score };
+        })
+        .filter((f) => f.width > 0.045 && f.height > 0.045)
+        .sort((a, b) => b.width * b.height - a.width * a.height);
+      this.lastFaces = faces;
+    }
 
     let handLandmarks: Point2D[] | null = null;
     let handCenter: Point2D | null = null;
@@ -156,5 +161,6 @@ export class VisionEngine {
     this.handLandmarker = null;
     this.faceInitPromise = null;
     this.handInitPromise = null;
+    this.lastFaces = [];
   }
 }

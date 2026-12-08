@@ -693,12 +693,7 @@ export function GestryEyes({
 
     if (isHovered) {
       return (
-        <g
-          style={{
-            ...gazeTransformStyle,
-            filter: 'drop-shadow(0 0 2.5px rgba(245, 242, 235, 0.35))',
-          }}
-        >
+        <g style={gazeTransformStyle}>
           {renderSolidBlock(14, 6, 22, 24, 5, '#F5F2EB', { glint: true })}
           {renderSolidBlock(48, 12, 22, 13, 4, '#F5F2EB', { glint: true })}
         </g>
@@ -748,12 +743,7 @@ export function GestryEyes({
 
     // Default glowing Cozmo/Vector solid eyes
     return (
-      <g
-        style={{
-          ...gazeTransformStyle,
-          filter: 'drop-shadow(0 0 2px rgba(245, 242, 235, 0.3))',
-        }}
-      >
+      <g style={gazeTransformStyle}>
         {renderSolidBlock(14, 8, 22, 20, 5, '#F5F2EB', { glint: true })}
         {renderSolidBlock(48, 8, 22, 20, 5, '#F5F2EB', { glint: true })}
       </g>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AiAssistantView } from './components/AiAssistantView';
 import { DailyHome } from './components/DailyHome';
 import { DynamicIsland } from './components/DynamicIsland';
@@ -80,6 +80,7 @@ import {
   copyFileToClipboard,
   emitIslandState,
   getClipboardUpdate,
+  getDashboardVisible,
   getIslandVisible,
   getKeepAwake,
   getWindowsMediaSession,
@@ -92,6 +93,7 @@ import {
   listInstalledApps,
   listMonitors,
   listenColorHover,
+  listenDashboardVisibility,
   listenIslandAction,
   listenIslandReady,
   listenIslandVisibility,
@@ -162,6 +164,7 @@ export default function App() {
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [latestSample, setLatestSample] = useState<VisionSample | null>(null);
+  const [handDetected, setHandDetected] = useState(false);
   const [isAway, setIsAway] = useState(false);
 
   // Interactive expression & gaze
@@ -251,22 +254,37 @@ export default function App() {
   const lastWatchdogChimeRef = useRef(0);
 
   const smtcActive = Boolean(inTauri && winMedia?.active && winMedia.title.trim());
-  const liveSourceLabel =
-    smtcActive && winMedia
-      ? detectMediaSource(winMedia.sourceApp, winMedia.title, winMedia.artist)
-      : 'MEDIA';
-  const currentTrack: SpotifyTrack | null =
-    smtcActive && winMedia
-      ? {
-          id: `smtc:${winMedia.sourceApp || 'windows'}`,
-          title: winMedia.title,
-          artist: winMedia.artist.trim() || liveSourceLabel,
-          album: winMedia.album.trim(),
-          sourceLabel: liveSourceLabel,
-          durationSec: Math.max(1, winMedia.durationSec || 180),
-          thumbnailUrl: winMedia.thumbnailDataUrl ?? undefined,
-        }
-      : null;
+  const smtcSourceApp = winMedia?.sourceApp ?? '';
+  const smtcTitle = winMedia?.title ?? '';
+  const smtcArtist = winMedia?.artist ?? '';
+  const smtcAlbum = winMedia?.album ?? '';
+  const smtcDurationSec = winMedia?.durationSec ?? 0;
+  const smtcThumb = winMedia?.thumbnailDataUrl ?? undefined;
+  const liveSourceLabel = smtcActive
+    ? detectMediaSource(smtcSourceApp, smtcTitle, smtcArtist)
+    : 'MEDIA';
+  const currentTrack: SpotifyTrack | null = useMemo(() => {
+    if (!smtcActive) return null;
+    return {
+      id: `smtc:${smtcSourceApp || 'windows'}`,
+      title: smtcTitle,
+      artist: smtcArtist.trim() || liveSourceLabel,
+      album: smtcAlbum.trim(),
+      sourceLabel: liveSourceLabel,
+      durationSec: Math.max(1, smtcDurationSec || 180),
+      thumbnailUrl: smtcThumb,
+    };
+  }, [
+    smtcActive,
+    smtcSourceApp,
+    smtcTitle,
+    smtcArtist,
+    smtcAlbum,
+    smtcDurationSec,
+    smtcThumb,
+    liveSourceLabel,
+  ]);
+  const recentAiMessages = useMemo(() => aiMessages.slice(-4), [aiMessages]);
   const effectiveAudioPlaying = Boolean(smtcActive && winMedia?.isPlaying);
   const effectiveTrackProgressSec =
     smtcActive && winMedia ? winMedia.positionSec : 0;
@@ -306,16 +324,34 @@ export default function App() {
   keepAwakeEnabledRef.current = keepAwakeEnabled;
   const lastClipSeqRef = useRef(0);
   const screenshotBusyRef = useRef(false);
+  const dashboardVisibleRef = useRef(!inTauri);
+  const pendingActiveSecRef = useRef(0);
+  const lastEmittedPayloadRef = useRef<IslandStatePayload | null>(null);
 
   useEffect(() => {
     if (!inTauri) return;
     getIslandVisible().then(setIslandVisible);
+    getDashboardVisible().then((vis) => {
+      dashboardVisibleRef.current = vis;
+    });
     let unlistenVis: (() => void) | undefined;
+    let unlistenDashVis: (() => void) | undefined;
     listenIslandVisibility(setIslandVisible).then((fn) => {
       unlistenVis = fn;
     });
+    listenDashboardVisibility((vis) => {
+      dashboardVisibleRef.current = vis;
+      if (vis && pendingActiveSecRef.current > 0) {
+        const flush = pendingActiveSecRef.current;
+        pendingActiveSecRef.current = 0;
+        setTodayLog((prev) => ({ ...prev, activeSeconds: prev.activeSeconds + flush }));
+      }
+    }).then((fn) => {
+      unlistenDashVis = fn;
+    });
     return () => {
       unlistenVis?.();
+      unlistenDashVis?.();
     };
   }, [inTauri]);
 
@@ -634,7 +670,7 @@ export default function App() {
         }
       }
 
-      setSystemStatus({
+      const nextStatus: SystemStatusSummary = {
         batteryPercent: pulse.batteryPercent ?? null,
         isCharging: Boolean(pulse.isCharging),
         audioDeviceName: pulse.audioDeviceName.trim(),
@@ -647,7 +683,23 @@ export default function App() {
         ramUsedGb: pulse.ramUsedGb ?? null,
         ramTotalGb: pulse.ramTotalGb ?? null,
         cpuPercent: pulse.cpuPercent ?? null,
-      });
+      };
+      setSystemStatus((prev) =>
+        prev.batteryPercent === nextStatus.batteryPercent &&
+        prev.isCharging === nextStatus.isCharging &&
+        prev.audioDeviceName === nextStatus.audioDeviceName &&
+        prev.audioIsWireless === nextStatus.audioIsWireless &&
+        prev.wifiConnected === nextStatus.wifiConnected &&
+        prev.wifiSsid === nextStatus.wifiSsid &&
+        prev.volumePercent === nextStatus.volumePercent &&
+        prev.audioMuted === nextStatus.audioMuted &&
+        prev.ramUsedPercent === nextStatus.ramUsedPercent &&
+        prev.ramUsedGb === nextStatus.ramUsedGb &&
+        prev.ramTotalGb === nextStatus.ramTotalGb &&
+        prev.cpuPercent === nextStatus.cpuPercent
+          ? prev
+          : nextStatus
+      );
 
       // 1. Real TWS / Bluetooth / Speaker audio output alerts
       const rawAudio = pulse.audioDeviceName.trim();
@@ -756,7 +808,7 @@ export default function App() {
     };
 
     pollPulse();
-    const id = window.setInterval(pollPulse, 1000);
+    const id = window.setInterval(pollPulse, 1500);
     return () => {
       alive = false;
       window.clearInterval(id);
@@ -811,7 +863,20 @@ export default function App() {
     const syncMedia = async () => {
       const info = await getWindowsMediaSession();
       if (!alive || !info) return;
-      setWinMedia(info);
+      setWinMedia((prev) =>
+        prev &&
+        prev.active === info.active &&
+        prev.sourceApp === info.sourceApp &&
+        prev.title === info.title &&
+        prev.artist === info.artist &&
+        prev.album === info.album &&
+        prev.isPlaying === info.isPlaying &&
+        prev.positionSec === info.positionSec &&
+        prev.durationSec === info.durationSec &&
+        prev.thumbnailDataUrl === info.thumbnailDataUrl
+          ? prev
+          : info
+      );
 
       if (info.active && info.title.trim()) {
         const key = `${info.title}::${info.artist}`;
@@ -837,7 +902,7 @@ export default function App() {
     };
 
     syncMedia();
-    const id = window.setInterval(syncMedia, 1200);
+    const id = window.setInterval(syncMedia, 1500);
     return () => {
       alive = false;
       window.clearInterval(id);
@@ -1354,8 +1419,11 @@ export default function App() {
     streamRef.current = null;
     setMediaStream(null);
     if (videoRef.current) videoRef.current.srcObject = null;
+    visionRef.current?.dispose();
+    visionRef.current = null;
     setCameraStatus('off');
     setLatestSample(null);
+    setHandDetected(false);
     setIsPaused(false);
     setIsAway(false);
     setHoldPreview({ type: null, progress: 0 });
@@ -1377,7 +1445,12 @@ export default function App() {
       }
 
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' },
+        video: {
+          width: { ideal: 320 },
+          height: { ideal: 240 },
+          frameRate: { ideal: 15, max: 20 },
+          facingMode: 'user',
+        },
         audio: false,
       });
 
@@ -1423,24 +1496,40 @@ export default function App() {
     stop: stopCamera,
   };
 
-  // Persistent camera loop
+  // Persistent camera loop (adaptive FPS + quantized gaze + hidden-dashboard pause)
   useEffect(() => {
     if (cameraStatus !== 'ready') return;
 
     let stopped = false;
     let timerId: number;
+    let lastHandSeenAt = 0;
+    let lastFaceCheckAt = 0;
+    let lastHold: GestureHoldPreview = { type: null, progress: 0 };
 
     const tick = () => {
       if (stopped) return;
       const cur = settingsRef.current;
       const hasToggleGestureBinding = Object.values(cur.gestureBindings).includes('toggle_air_gesture');
       const needHands = cur.airGestureEnabled || hasToggleGestureBinding;
-      const intervalMs = needHands ? 72 : 200;
+      const nowPerf = performance.now();
+      const recentlySawHand = nowPerf - lastHandSeenAt < 2000;
+      const detectFace = !needHands || nowPerf - lastFaceCheckAt >= (recentlySawHand ? 360 : 440);
+      if (detectFace) {
+        lastFaceCheckAt = nowPerf;
+      }
 
       if (!isPausedRef.current && videoRef.current && visionRef.current) {
-        const sample = visionRef.current.detect(videoRef.current, needHands);
+        const sample = visionRef.current.detect(videoRef.current, needHands, detectFace);
         if (sample) {
-          setLatestSample(sample);
+          if (sample.handLandmarks) {
+            lastHandSeenAt = nowPerf;
+          }
+          const hasHand = Boolean(sample.handLandmarks);
+          setHandDetected((prev) => (prev === hasHand ? prev : hasHand));
+          if (dashboardVisibleRef.current) {
+            setLatestSample(sample);
+          }
+
           const now = Date.now();
           const primaryFace = sample.faces[0] ?? null;
 
@@ -1451,16 +1540,19 @@ export default function App() {
               : null;
 
           if (gazeTarget) {
-            setLiveGaze({
-              x: Math.max(-1, Math.min(1, (0.5 - gazeTarget.x) * 2.2)),
-              y: Math.max(-1, Math.min(1, (gazeTarget.y - 0.45) * 2.0)),
-            });
+            const nx = Math.max(-1, Math.min(1, (0.5 - gazeTarget.x) * 2.2));
+            const ny = Math.max(-1, Math.min(1, (gazeTarget.y - 0.45) * 2.0));
+            setLiveGaze((prev) =>
+              Math.abs(nx - prev.x) > 0.06 || Math.abs(ny - prev.y) > 0.06
+                ? { x: nx, y: ny }
+                : prev
+            );
           }
 
           if (sample.faceCount === 0) {
             if (zeroFaceSinceRef.current === null) zeroFaceSinceRef.current = now;
             if (now - zeroFaceSinceRef.current >= 3200) {
-              setIsAway(true);
+              setIsAway((prev) => (prev ? prev : true));
               if (cur.autoPauseOnAway && isAudioPlayingRef.current) {
                 if (inTauri && winMediaRef.current?.active) {
                   controlWindowsMedia('pause');
@@ -1470,7 +1562,7 @@ export default function App() {
             }
           } else {
             zeroFaceSinceRef.current = null;
-            setIsAway(false);
+            setIsAway((prev) => (prev ? false : prev));
             if (autoPausedByAwayRef.current && cur.autoPauseOnAway) {
               autoPausedByAwayRef.current = false;
               if (inTauri && winMediaRef.current?.active) {
@@ -1519,7 +1611,13 @@ export default function App() {
                 routines: cur.routines,
               }
             );
-            setHoldPreview(res.holdPreview);
+            if (
+              lastHold.type !== res.holdPreview.type ||
+              Math.abs(lastHold.progress - res.holdPreview.progress) >= 0.05
+            ) {
+              lastHold = res.holdPreview;
+              setHoldPreview(res.holdPreview);
+            }
 
             if (cur.airGestureEnabled && cur.pinchVolumeEnabled && res.pinchDragDeltaY !== null) {
               applyVolume(volumePercentRef.current + res.pinchDragDeltaY * 145);
@@ -1531,13 +1629,19 @@ export default function App() {
             ) {
               runAction(res.triggered.actionId, res.triggered.gestureLabel, res.triggered.type);
             }
-          } else {
-            setHoldPreview({ type: null, progress: 0 });
+          } else if (lastHold.type !== null || lastHold.progress !== 0) {
+            lastHold = { type: null, progress: 0 };
+            setHoldPreview(lastHold);
           }
         }
       }
 
-      timerId = window.setTimeout(tick, intervalMs);
+      const nextIntervalMs = !needHands
+        ? 420
+        : performance.now() - lastHandSeenAt < 2000
+          ? 85
+          : 220;
+      timerId = window.setTimeout(tick, nextIntervalMs);
     };
 
     tick();
@@ -1547,11 +1651,21 @@ export default function App() {
     };
   }, [appendLog, applyVolume, cameraStatus, inTauri, runAction]);
 
-  // 1-second heartbeat for Focus Timer & active duration
+  // 1-second heartbeat active only when camera is on or focus timer is running
   useEffect(() => {
+    if (cameraStatus !== 'ready' && !focusActive) return;
+
     const id = window.setInterval(() => {
       if (cameraStatus === 'ready' && !isPausedRef.current) {
-        setTodayLog((prev) => ({ ...prev, activeSeconds: prev.activeSeconds + 1 }));
+        pendingActiveSecRef.current += 1;
+        if (
+          pendingActiveSecRef.current >= 5 &&
+          (dashboardVisibleRef.current || pendingActiveSecRef.current >= 30)
+        ) {
+          const flush = pendingActiveSecRef.current;
+          pendingActiveSecRef.current = 0;
+          setTodayLog((prev) => ({ ...prev, activeSeconds: prev.activeSeconds + flush }));
+        }
       }
 
       if (focusActive) {
@@ -1573,7 +1687,14 @@ export default function App() {
       }
     }, 1000);
 
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+      if (pendingActiveSecRef.current > 0) {
+        const flush = pendingActiveSecRef.current;
+        pendingActiveSecRef.current = 0;
+        setTodayLog((prev) => ({ ...prev, activeSeconds: prev.activeSeconds + flush }));
+      }
+    };
   }, [appendLog, cameraStatus, focusActive, pushIslandEvent]);
 
   const companionState: CompanionState = (() => {
@@ -1619,9 +1740,6 @@ export default function App() {
   const activeGazeX = cameraStatus === 'ready' ? liveGaze.x : pointerGaze.x;
   const activeGazeY = cameraStatus === 'ready' ? liveGaze.y : pointerGaze.y;
 
-  const handDetected =
-    cameraStatus === 'ready' && !isPaused && Boolean(latestSample?.handLandmarks);
-
   const islandPayload: IslandStatePayload = {
     companionState,
     gazeX: activeGazeX,
@@ -1655,7 +1773,7 @@ export default function App() {
     aiProvider: settings.aiConfig.provider,
     hasAiKey: Boolean(settings.aiConfig.apiKey.trim()),
     aiBusy,
-    recentAiMessages: aiMessages.slice(-4),
+    recentAiMessages,
     systemStatus,
     toolsState,
     keepAwakeEnabled,
@@ -1733,10 +1851,23 @@ export default function App() {
     onNotifyIsland: (label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200),
   };
 
-  // Sync live state to always-on-top Tauri Dynamic Island window
+  // Sync live state to always-on-top Tauri Dynamic Island window only when fields change
   useEffect(() => {
     if (!inTauri) return;
-    emitIslandState(islandPayloadRef.current);
+    const prev = lastEmittedPayloadRef.current;
+    const next = islandPayloadRef.current;
+    if (prev) {
+      let changed = false;
+      for (const k of Object.keys(next) as (keyof IslandStatePayload)[]) {
+        if (prev[k] !== next[k]) {
+          changed = true;
+          break;
+        }
+      }
+      if (!changed) return;
+    }
+    lastEmittedPayloadRef.current = next;
+    emitIslandState(next);
   });
 
   useEffect(() => {
@@ -1745,6 +1876,7 @@ export default function App() {
     let unlistenAction: (() => void) | undefined;
 
     listenIslandReady(() => {
+      lastEmittedPayloadRef.current = islandPayloadRef.current;
       emitIslandState(islandPayloadRef.current);
     }).then((fn) => {
       unlistenReady = fn;
@@ -1929,7 +2061,7 @@ export default function App() {
           aiProvider={settings.aiConfig.provider}
           hasAiKey={Boolean(settings.aiConfig.apiKey.trim())}
           aiBusy={aiBusy}
-          recentAiMessages={aiMessages.slice(-4)}
+          recentAiMessages={recentAiMessages}
           systemStatus={systemStatus}
           toolsState={toolsState}
           keepAwakeEnabled={keepAwakeEnabled}

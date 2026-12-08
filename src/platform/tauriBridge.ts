@@ -281,6 +281,22 @@ export async function listenIslandVisibility(
   return listen<boolean>('gestry://island-visibility', (evt) => handler(Boolean(evt.payload)));
 }
 
+export async function getDashboardVisible(): Promise<boolean> {
+  if (!isTauriRuntime()) return true;
+  try {
+    return await invoke<boolean>('get_dashboard_visible');
+  } catch {
+    return true;
+  }
+}
+
+export async function listenDashboardVisibility(
+  handler: (visible: boolean) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<boolean>('gestry://dashboard-visibility', (evt) => handler(Boolean(evt.payload)));
+}
+
 export async function showDashboardWindow(): Promise<void> {
   if (!isTauriRuntime()) return;
   try {
