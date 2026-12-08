@@ -4,6 +4,7 @@ import type {
   CameraStatus,
   ClockReminder,
   CompanionState,
+  EyeStyleId,
   GestureHoldPreview,
   IslandEvent,
   SpotifyTrack,
@@ -39,6 +40,7 @@ interface DailyHomeProps {
   gazeY: number;
   peekDirection: number;
   calmMode: boolean;
+  eyeStyle?: EyeStyleId;
   airGestureEnabled: boolean;
   peekGuardEnabled: boolean;
   routines: WorkspaceRoutine[];
@@ -91,6 +93,7 @@ export function DailyHome({
   gazeY,
   peekDirection,
   calmMode,
+  eyeStyle = 'neo',
   airGestureEnabled,
   peekGuardEnabled,
   routines,
@@ -280,6 +283,7 @@ export function DailyHome({
             <div className="relative z-10 flex flex-col items-center justify-center p-6 text-center text-[#F5F2EB]">
               <GestryEyes
                 mood={companionState}
+                eyeStyle={eyeStyle}
                 gazeX={gazeX}
                 gazeY={gazeY}
                 peekDirection={peekDirection}

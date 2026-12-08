@@ -11,6 +11,7 @@ import type {
   ClockReminder,
   DailyActionId,
   DailyLog,
+  EyeStyleId,
   GestureType,
   HoverSensitivity,
   IslandPosition,
@@ -79,7 +80,13 @@ export const DEFAULT_SETTINGS: UserSettings = {
   islandPosition: 'top_center',
   islandMonitorIndex: null,
   accentTheme: 'lime',
+  eyeStyle: 'neo',
   hoverSensitivity: 'normal',
+  eyeBreakEnabled: false,
+  eyeBreakIntervalMinutes: 20,
+  eyeBreakDurationSeconds: 20,
+  hydrationEnabled: false,
+  hydrationIntervalMinutes: 60,
   airGestureEnabled: true,
   pinchVolumeEnabled: true,
   peekGuardEnabled: false,
@@ -172,6 +179,44 @@ export function loadSettings(): UserSettings {
         ? rawAccent
         : DEFAULT_SETTINGS.accentTheme;
 
+    const rawEyeStyle = parsed.eyeStyle;
+    const eyeStyle: EyeStyleId =
+      rawEyeStyle === 'neo' || rawEyeStyle === 'pill' || rawEyeStyle === 'visor'
+        ? rawEyeStyle
+        : DEFAULT_SETTINGS.eyeStyle;
+
+    const clampInt = (val: unknown, fallback: number, min: number, max: number) =>
+      typeof val === 'number' && Number.isFinite(val)
+        ? Math.max(min, Math.min(max, Math.round(val)))
+        : fallback;
+
+    const eyeBreakEnabled =
+      typeof parsed.eyeBreakEnabled === 'boolean'
+        ? parsed.eyeBreakEnabled
+        : DEFAULT_SETTINGS.eyeBreakEnabled;
+    const eyeBreakIntervalMinutes = clampInt(
+      parsed.eyeBreakIntervalMinutes,
+      DEFAULT_SETTINGS.eyeBreakIntervalMinutes,
+      5,
+      120
+    );
+    const eyeBreakDurationSeconds = clampInt(
+      parsed.eyeBreakDurationSeconds,
+      DEFAULT_SETTINGS.eyeBreakDurationSeconds,
+      10,
+      120
+    );
+    const hydrationEnabled =
+      typeof parsed.hydrationEnabled === 'boolean'
+        ? parsed.hydrationEnabled
+        : DEFAULT_SETTINGS.hydrationEnabled;
+    const hydrationIntervalMinutes = clampInt(
+      parsed.hydrationIntervalMinutes,
+      DEFAULT_SETTINGS.hydrationIntervalMinutes,
+      15,
+      180
+    );
+
     const rawHover = parsed.hoverSensitivity;
     const hoverSensitivity: HoverSensitivity =
       rawHover === 'fast' || rawHover === 'normal' || rawHover === 'relaxed'
@@ -209,7 +254,13 @@ export function loadSettings(): UserSettings {
       islandPosition,
       islandMonitorIndex,
       accentTheme,
+      eyeStyle,
       hoverSensitivity,
+      eyeBreakEnabled,
+      eyeBreakIntervalMinutes,
+      eyeBreakDurationSeconds,
+      hydrationEnabled,
+      hydrationIntervalMinutes,
       routines,
       distractionKeywords,
       gestureBindings: sanitizedBindings,
@@ -378,5 +429,46 @@ export function saveToolsState(state: ToolsWorkspaceState): void {
     localStorage.setItem(KEYS.tools, JSON.stringify(capped));
   } catch {
     // Ignore storage errors
+  }
+}
+
+export interface GestryBackupPayload {
+  version: number;
+  exportedAt: string;
+  settings: UserSettings;
+  toolsState: ToolsWorkspaceState;
+}
+
+export function createBackupJson(settings: UserSettings, toolsState: ToolsWorkspaceState): string {
+  const payload: GestryBackupPayload = {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    settings,
+    toolsState,
+  };
+  return JSON.stringify(payload, null, 2);
+}
+
+export function parseBackupJson(
+  raw: string
+): { settings: UserSettings; toolsState: ToolsWorkspaceState } | null {
+  try {
+    const parsed = JSON.parse(raw) as Partial<GestryBackupPayload>;
+    if (!parsed || typeof parsed !== 'object' || !parsed.settings || !parsed.toolsState) {
+      return null;
+    }
+    const prevSettings = localStorage.getItem(KEYS.settings);
+    const prevTools = localStorage.getItem(KEYS.tools);
+    localStorage.setItem(KEYS.settings, JSON.stringify(parsed.settings));
+    localStorage.setItem(KEYS.tools, JSON.stringify(parsed.toolsState));
+    const sanitizedSettings = loadSettings();
+    const sanitizedTools = loadToolsState();
+    if (prevSettings === null) localStorage.removeItem(KEYS.settings);
+    else localStorage.setItem(KEYS.settings, prevSettings);
+    if (prevTools === null) localStorage.removeItem(KEYS.tools);
+    else localStorage.setItem(KEYS.tools, prevTools);
+    return { settings: sanitizedSettings, toolsState: sanitizedTools };
+  } catch {
+    return null;
   }
 }

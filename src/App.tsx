@@ -38,6 +38,7 @@ import { createThumbnailDataUrl } from './core/thumbnail';
 import { checkForGitHubUpdate, loadCachedUpdateCheck, type UpdateCheckResult } from './core/updater';
 import {
   clearAllLogs,
+  createBackupJson,
   createEmptyDailyLog,
   getTodayKey,
   hasCompletedOnboarding,
@@ -46,6 +47,7 @@ import {
   loadTodayLog,
   loadToolsState,
   markOnboardingCompleted,
+  parseBackupJson,
   saveSettings,
   saveShelf,
   saveTodayLog,
@@ -75,10 +77,12 @@ import type {
 } from './core/types';
 import { VisionEngine } from './core/visionEngine';
 import {
+  captureRegionToShelf,
   captureScreenshotToShelf,
   controlWindowsMedia,
   copyFileToClipboard,
   emitIslandState,
+  ocrScreenRegion,
   getClipboardUpdate,
   getDashboardVisible,
   getIslandVisible,
@@ -187,6 +191,7 @@ export default function App() {
   const [focusActive, setFocusActive] = useState(false);
   const [focusSessionActive, setFocusSessionActive] = useState(false);
   const [focusRemainingSec, setFocusRemainingSec] = useState(() => loadSettings().focusMinutes * 60);
+  const [eyeBreakRemainingSec, setEyeBreakRemainingSec] = useState(0);
 
   // Windows SMTC Media & Volume
   const [winMedia, setWinMedia] = useState<WindowsMediaInfo | null>(null);
@@ -214,6 +219,8 @@ export default function App() {
     ramUsedGb: null,
     ramTotalGb: null,
     cpuPercent: null,
+    netDownKbps: null,
+    netUpKbps: null,
   });
 
   // Refs for persistent camera loop
@@ -324,6 +331,10 @@ export default function App() {
   keepAwakeEnabledRef.current = keepAwakeEnabled;
   const lastClipSeqRef = useRef(0);
   const screenshotBusyRef = useRef(false);
+  const ocrBusyRef = useRef(false);
+  const eyeBreakElapsedRef = useRef(0);
+  const hydrationElapsedRef = useRef(0);
+  const isAwayRef = useRef(false);
   const dashboardVisibleRef = useRef(!inTauri);
   const pendingActiveSecRef = useRef(0);
   const lastEmittedPayloadRef = useRef<IslandStatePayload | null>(null);
@@ -566,6 +577,149 @@ export default function App() {
     }
   }, [inTauri, pushIslandEvent]);
 
+  const handleCaptureRegion = useCallback(async () => {
+    if (!inTauri) {
+      pushIslandEvent('CAPTURE AREA HANYA DI DESKTOP', 'warn', 2400);
+      return;
+    }
+    if (screenshotBusyRef.current) return;
+    screenshotBusyRef.current = true;
+    pushIslandEvent('PILIH AREA LAYAR...', 'volt', 2200);
+    try {
+      const captured = await captureRegionToShelf(settingsRef.current.islandMonitorIndex);
+      if (!captured) {
+        pushIslandEvent('CAPTURE AREA DIBATALKAN', 'warn', 2000);
+        return;
+      }
+      const copiedToClipboard = await copyFileToClipboard(captured.path);
+      const previewUrl =
+        captured.isImage && captured.previewDataUrl
+          ? await createThumbnailDataUrl(captured.previewDataUrl)
+          : undefined;
+      const nextItem: ShelfItem = {
+        id: `shot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'image' as const,
+        title: captured.name,
+        content: captured.path,
+        filePath: captured.path,
+        previewUrl,
+        sizeLabel: captured.sizeLabel,
+        createdAt: Date.now(),
+      };
+      setShelfItems((prev) => [nextItem, ...prev].slice(0, 12));
+      if (settingsRef.current.soundEnabled) playGestureChime();
+      pushIslandEvent(
+        copiedToClipboard ? 'AREA TERSIMPAN + SIAP CTRL+V' : 'AREA TERSIMPAN KE SHELF',
+        'good',
+        2800
+      );
+    } catch (err) {
+      pushIslandEvent(err instanceof Error ? err.message : 'CAPTURE AREA GAGAL', 'warn', 2600);
+    } finally {
+      screenshotBusyRef.current = false;
+    }
+  }, [inTauri, pushIslandEvent]);
+
+  const handleRunOcr = useCallback(async () => {
+    if (!inTauri) {
+      pushIslandEvent('OCR HANYA DI DESKTOP', 'warn', 2400);
+      return;
+    }
+    if (ocrBusyRef.current) return;
+    ocrBusyRef.current = true;
+    pushIslandEvent('PILIH AREA TEKS (OCR)...', 'volt', 2200);
+    try {
+      const text = await ocrScreenRegion(settingsRef.current.islandMonitorIndex);
+      if (text === null) {
+        pushIslandEvent('OCR DIBATALKAN', 'warn', 2000);
+        return;
+      }
+      const cleaned = text.trim();
+      if (!cleaned) {
+        pushIslandEvent('TIDAK ADA TEKS TERDETEKSI', 'warn', 2400);
+        return;
+      }
+      await handleWriteClipboardText(cleaned);
+      setToolsState((prev) => {
+        const deduped = prev.clipboardHistory.filter((item) => item.text !== cleaned);
+        const entry = {
+          id: `ocr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          text: cleaned,
+          pinned: false,
+          createdAt: Date.now(),
+        };
+        return {
+          ...prev,
+          clipboardHistory: [entry, ...deduped].slice(0, 24),
+        };
+      });
+      if (settingsRef.current.soundEnabled) playGestureChime();
+      pushIslandEvent('TEKS OCR DISALIN KE CLIPBOARD', 'good', 2800);
+    } catch (err) {
+      pushIslandEvent(err instanceof Error ? err.message : 'OCR GAGAL', 'warn', 2600);
+    } finally {
+      ocrBusyRef.current = false;
+    }
+  }, [handleWriteClipboardText, inTauri, pushIslandEvent]);
+
+  const handleTriggerEyeBreakNow = useCallback(() => {
+    eyeBreakElapsedRef.current = 0;
+    const duration = Math.max(10, Math.min(120, settings.eyeBreakDurationSeconds || 20));
+    setEyeBreakRemainingSec(duration);
+    if (settingsRef.current.soundEnabled) playFocusDone();
+    pushIslandEvent(`ISTIRAHAT MATA ${duration}d · LIHAT JAUH`, 'volt', 3600);
+  }, [pushIslandEvent, settings.eyeBreakDurationSeconds]);
+
+  const handleSkipEyeBreak = useCallback(() => {
+    eyeBreakElapsedRef.current = 0;
+    setEyeBreakRemainingSec(0);
+    pushIslandEvent('ISTIRAHAT MATA DILEWATI', 'warn', 2000);
+  }, [pushIslandEvent]);
+
+  const handleTriggerHydrationNow = useCallback(() => {
+    hydrationElapsedRef.current = 0;
+    if (settingsRef.current.soundEnabled) playGestureChime();
+    pushIslandEvent('WAKTUNYA MINUM AIR PUTIH', 'good', 4500);
+  }, [pushIslandEvent]);
+
+  const handleExportBackup = useCallback((): string => {
+    const json = createBackupJson(settings, toolsState);
+    try {
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `gestry-backup-${getTodayKey()}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch {
+      // Fallback: caller still receives JSON string
+    }
+    pushIslandEvent('BACKUP PENGATURAN DIEKSPOR', 'good', 2600);
+    return json;
+  }, [pushIslandEvent, settings, toolsState]);
+
+  const handleImportBackup = useCallback(
+    (rawJson: string): boolean => {
+      const parsed = parseBackupJson(rawJson);
+      if (!parsed) {
+        pushIslandEvent('FILE BACKUP TIDAK VALID', 'warn', 2600);
+        return false;
+      }
+      setSettings(parsed.settings);
+      saveSettings(parsed.settings);
+      setToolsState(parsed.toolsState);
+      saveToolsState(parsed.toolsState);
+      eyeBreakElapsedRef.current = 0;
+      hydrationElapsedRef.current = 0;
+      pushIslandEvent('BACKUP BERHASIL DIPULIHKAN', 'good', 3000);
+      return true;
+    },
+    [pushIslandEvent]
+  );
+
   const handlePickScreenColor = useCallback(async (): Promise<string | null> => {
     if (colorPickerBusyRef.current) return null;
     colorPickerBusyRef.current = true;
@@ -683,6 +837,8 @@ export default function App() {
         ramUsedGb: pulse.ramUsedGb ?? null,
         ramTotalGb: pulse.ramTotalGb ?? null,
         cpuPercent: pulse.cpuPercent ?? null,
+        netDownKbps: pulse.netDownKbps ?? null,
+        netUpKbps: pulse.netUpKbps ?? null,
       };
       setSystemStatus((prev) =>
         prev.batteryPercent === nextStatus.batteryPercent &&
@@ -696,7 +852,9 @@ export default function App() {
         prev.ramUsedPercent === nextStatus.ramUsedPercent &&
         prev.ramUsedGb === nextStatus.ramUsedGb &&
         prev.ramTotalGb === nextStatus.ramTotalGb &&
-        prev.cpuPercent === nextStatus.cpuPercent
+        prev.cpuPercent === nextStatus.cpuPercent &&
+        prev.netDownKbps === nextStatus.netDownKbps &&
+        prev.netUpKbps === nextStatus.netUpKbps
           ? prev
           : nextStatus
       );
@@ -1697,8 +1855,67 @@ export default function App() {
     };
   }, [appendLog, cameraStatus, focusActive, pushIslandEvent]);
 
+  useEffect(() => {
+    isAwayRef.current = isAway;
+  }, [isAway]);
+
+  const eyeBreakActive = eyeBreakRemainingSec > 0;
+  useEffect(() => {
+    if (!eyeBreakActive) return;
+    const timer = window.setInterval(() => {
+      setEyeBreakRemainingSec((prev) => {
+        if (prev <= 1) {
+          if (settingsRef.current.soundEnabled) playFocusDone();
+          pushIslandEvent('MATA SEGAR! LANJUT FOKUS', 'good', 3200);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [eyeBreakActive, pushIslandEvent]);
+
+  useEffect(() => {
+    if (!settings.eyeBreakEnabled && !settings.hydrationEnabled) return;
+    const timer = window.setInterval(() => {
+      if (isAwayRef.current) return;
+
+      if (settings.eyeBreakEnabled && !eyeBreakActive) {
+        eyeBreakElapsedRef.current += 5;
+        const targetSec = Math.max(5, settings.eyeBreakIntervalMinutes) * 60;
+        if (eyeBreakElapsedRef.current >= targetSec) {
+          eyeBreakElapsedRef.current = 0;
+          const restSec = Math.max(10, Math.min(120, settings.eyeBreakDurationSeconds || 20));
+          setEyeBreakRemainingSec(restSec);
+          if (settingsRef.current.soundEnabled) playFocusDone();
+          pushIslandEvent(`ISTIRAHAT MATA ${restSec}d · LIHAT JAUH`, 'volt', 4000);
+        }
+      }
+
+      if (settings.hydrationEnabled) {
+        hydrationElapsedRef.current += 5;
+        const targetHydroSec = Math.max(15, settings.hydrationIntervalMinutes) * 60;
+        if (hydrationElapsedRef.current >= targetHydroSec) {
+          hydrationElapsedRef.current = 0;
+          if (settingsRef.current.soundEnabled) playGestureChime();
+          pushIslandEvent('WAKTUNYA MINUM AIR PUTIH', 'good', 4800);
+        }
+      }
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [
+    eyeBreakActive,
+    pushIslandEvent,
+    settings.eyeBreakDurationSeconds,
+    settings.eyeBreakEnabled,
+    settings.eyeBreakIntervalMinutes,
+    settings.hydrationEnabled,
+    settings.hydrationIntervalMinutes,
+  ]);
+
   const companionState: CompanionState = (() => {
     if (peekCurtainOpen) return 'peek_alert';
+    if (eyeBreakRemainingSec > 0) return 'focus_break';
     if (previewMood) return previewMood;
     if (cameraStatus !== 'ready') return 'idle';
     if (isPaused) return 'paused';
@@ -1750,8 +1967,15 @@ export default function App() {
     islandPosition: settings.islandPosition,
     islandMonitorIndex: settings.islandMonitorIndex,
     accentTheme: settings.accentTheme,
+    eyeStyle: settings.eyeStyle,
     hoverSensitivity: settings.hoverSensitivity,
     cameraActive: cameraStatus === 'ready',
+    eyeBreakEnabled: settings.eyeBreakEnabled,
+    eyeBreakIntervalMinutes: settings.eyeBreakIntervalMinutes,
+    eyeBreakDurationSeconds: settings.eyeBreakDurationSeconds,
+    eyeBreakRemainingSec,
+    hydrationEnabled: settings.hydrationEnabled,
+    hydrationIntervalMinutes: settings.hydrationIntervalMinutes,
     isPaused,
     handDetected,
     islandEvent,
@@ -1813,6 +2037,12 @@ export default function App() {
     onToggleMute: () => void;
     onSetVolume: (percent: number) => void;
     onCaptureScreenshot: () => void;
+    onCaptureRegion: () => void;
+    onRunOcr: () => void;
+    onToggleEyeBreak: () => void;
+    onToggleHydration: () => void;
+    onTriggerEyeBreakNow: () => void;
+    onSkipEyeBreak: () => void;
     onWriteClipboard: (text: string) => void;
     onPickScreenColor: () => Promise<string | null>;
     onNotifyIsland: (label: string, tone?: IslandEvent['tone']) => void;
@@ -1846,6 +2076,14 @@ export default function App() {
     onToggleMute: handleToggleMute,
     onSetVolume: applyVolume,
     onCaptureScreenshot: handleCaptureScreenshot,
+    onCaptureRegion: handleCaptureRegion,
+    onRunOcr: handleRunOcr,
+    onToggleEyeBreak: () =>
+      updateSettings({ eyeBreakEnabled: !settings.eyeBreakEnabled }),
+    onToggleHydration: () =>
+      updateSettings({ hydrationEnabled: !settings.hydrationEnabled }),
+    onTriggerEyeBreakNow: handleTriggerEyeBreakNow,
+    onSkipEyeBreak: handleSkipEyeBreak,
     onWriteClipboard: handleWriteClipboardText,
     onPickScreenColor: handlePickScreenColor,
     onNotifyIsland: (label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200),
@@ -1962,6 +2200,24 @@ export default function App() {
         case 'capture_screenshot':
           h.onCaptureScreenshot();
           break;
+        case 'capture_region':
+          h.onCaptureRegion();
+          break;
+        case 'run_ocr':
+          h.onRunOcr();
+          break;
+        case 'toggle_eye_break':
+          h.onToggleEyeBreak();
+          break;
+        case 'toggle_hydration':
+          h.onToggleHydration();
+          break;
+        case 'trigger_eye_break_now':
+          h.onTriggerEyeBreakNow();
+          break;
+        case 'skip_eye_break':
+          h.onSkipEyeBreak();
+          break;
         case 'write_clipboard':
           h.onWriteClipboard(action.text);
           break;
@@ -2036,9 +2292,16 @@ export default function App() {
           gazeY={activeGazeY}
           peekDirection={peekDirection}
           calmMode={settings.calmEyesMode}
+          eyeStyle={settings.eyeStyle}
           autoHideIsland={settings.autoHideIsland}
           islandPosition={settings.islandPosition}
           hoverSensitivity={settings.hoverSensitivity}
+          eyeBreakEnabled={settings.eyeBreakEnabled}
+          eyeBreakIntervalMinutes={settings.eyeBreakIntervalMinutes}
+          eyeBreakDurationSeconds={settings.eyeBreakDurationSeconds}
+          eyeBreakRemainingSec={eyeBreakRemainingSec}
+          hydrationEnabled={settings.hydrationEnabled}
+          hydrationIntervalMinutes={settings.hydrationIntervalMinutes}
           cameraActive={cameraStatus === 'ready'}
           isPaused={isPaused}
           handDetected={handDetected}
@@ -2095,6 +2358,12 @@ export default function App() {
           onToggleMute={handleToggleMute}
           onSetVolume={applyVolume}
           onCaptureScreenshot={inTauri ? handleCaptureScreenshot : undefined}
+          onCaptureRegion={inTauri ? handleCaptureRegion : undefined}
+          onRunOcr={inTauri ? handleRunOcr : undefined}
+          onToggleEyeBreak={() => updateSettings({ eyeBreakEnabled: !settings.eyeBreakEnabled })}
+          onToggleHydration={() => updateSettings({ hydrationEnabled: !settings.hydrationEnabled })}
+          onTriggerEyeBreakNow={handleTriggerEyeBreakNow}
+          onSkipEyeBreak={handleSkipEyeBreak}
           onWriteClipboard={handleWriteClipboardText}
           onPickScreenColor={handlePickScreenColor}
           onNotifyIsland={(label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200)}
@@ -2284,6 +2553,7 @@ export default function App() {
                 gazeY={activeGazeY}
                 peekDirection={peekDirection}
                 calmMode={settings.calmEyesMode}
+                eyeStyle={settings.eyeStyle}
                 airGestureEnabled={settings.airGestureEnabled}
                 peekGuardEnabled={settings.peekGuardEnabled}
                 routines={settings.routines}
@@ -2356,6 +2626,8 @@ export default function App() {
                 onPickScreenColor={handlePickScreenColor}
                 onWriteClipboard={handleWriteClipboardText}
                 onCaptureScreenshot={inTauri ? handleCaptureScreenshot : undefined}
+                onCaptureRegion={inTauri ? handleCaptureRegion : undefined}
+                onRunOcr={inTauri ? handleRunOcr : undefined}
                 onNotifyIsland={(label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200)}
               />
             )}
@@ -2419,6 +2691,10 @@ export default function App() {
                 onCheckUpdate={() => handleCheckUpdate(true)}
                 onOpenDownloadUrl={(url) => openExternalTarget(url)}
                 onOpenOnboarding={() => setShowOnboarding(true)}
+                onTriggerEyeBreakNow={handleTriggerEyeBreakNow}
+                onTriggerHydrationNow={handleTriggerHydrationNow}
+                onExportBackup={handleExportBackup}
+                onImportBackup={handleImportBackup}
               />
             )}
           </div>

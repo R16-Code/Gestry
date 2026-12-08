@@ -5,6 +5,7 @@ import type {
   AiChatMessage,
   AiProviderId,
   CompanionState,
+  EyeStyleId,
   GestureEvent,
   GestureHoldPreview,
   HoverSensitivity,
@@ -44,6 +45,8 @@ export interface WindowsSystemPulse {
   ramUsedGb: number | null;
   ramTotalGb: number | null;
   cpuPercent: number | null;
+  netDownKbps: number | null;
+  netUpKbps: number | null;
 }
 
 export interface ClipboardUpdate {
@@ -66,7 +69,14 @@ export interface IslandStatePayload {
   islandPosition: IslandPosition;
   islandMonitorIndex: number | null;
   accentTheme: AccentThemeId;
+  eyeStyle: EyeStyleId;
   hoverSensitivity: HoverSensitivity;
+  eyeBreakEnabled: boolean;
+  eyeBreakIntervalMinutes: number;
+  eyeBreakDurationSeconds: number;
+  eyeBreakRemainingSec: number;
+  hydrationEnabled: boolean;
+  hydrationIntervalMinutes: number;
   cameraActive: boolean;
   isPaused: boolean;
   handDetected: boolean;
@@ -138,6 +148,12 @@ export type IslandActionMessage =
   | { type: 'toggle_mute' }
   | { type: 'set_volume'; percent: number }
   | { type: 'capture_screenshot' }
+  | { type: 'capture_region' }
+  | { type: 'run_ocr' }
+  | { type: 'toggle_eye_break' }
+  | { type: 'toggle_hydration' }
+  | { type: 'trigger_eye_break_now' }
+  | { type: 'skip_eye_break' }
   | { type: 'write_clipboard'; text: string }
   | { type: 'pick_screen_color' }
   | { type: 'notify_island'; label: string; tone?: IslandEvent['tone'] };
@@ -536,6 +552,30 @@ export async function captureScreenshotToShelf(
   if (!isTauriRuntime()) return null;
   try {
     return await invoke<DroppedFileInfo>('capture_screenshot_to_shelf', {
+      monitorIndex: monitorIndex ?? null,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function captureRegionToShelf(
+  monitorIndex?: number | null
+): Promise<DroppedFileInfo | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<DroppedFileInfo | null>('capture_region_to_shelf', {
+      monitorIndex: monitorIndex ?? null,
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function ocrScreenRegion(monitorIndex?: number | null): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<string | null>('ocr_screen_region', {
       monitorIndex: monitorIndex ?? null,
     });
   } catch {

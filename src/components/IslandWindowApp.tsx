@@ -28,7 +28,14 @@ const INITIAL_ISLAND_STATE: IslandStatePayload = {
   islandPosition: 'top_center',
   islandMonitorIndex: null,
   accentTheme: 'lime',
+  eyeStyle: 'neo',
   hoverSensitivity: 'normal',
+  eyeBreakEnabled: false,
+  eyeBreakIntervalMinutes: 20,
+  eyeBreakDurationSeconds: 20,
+  eyeBreakRemainingSec: 0,
+  hydrationEnabled: false,
+  hydrationIntervalMinutes: 60,
   cameraActive: false,
   isPaused: false,
   handDetected: false,
@@ -146,6 +153,13 @@ export function IslandWindowApp() {
         gazeY={state.gazeY}
         peekDirection={state.peekDirection}
         calmMode={state.calmMode}
+        eyeStyle={state.eyeStyle}
+        eyeBreakEnabled={state.eyeBreakEnabled}
+        eyeBreakIntervalMinutes={state.eyeBreakIntervalMinutes}
+        eyeBreakDurationSeconds={state.eyeBreakDurationSeconds}
+        eyeBreakRemainingSec={state.eyeBreakRemainingSec}
+        hydrationEnabled={state.hydrationEnabled}
+        hydrationIntervalMinutes={state.hydrationIntervalMinutes}
         autoHideIsland={state.autoHideIsland}
         islandPosition={state.islandPosition}
         hoverSensitivity={state.hoverSensitivity}
@@ -230,6 +244,12 @@ export function IslandWindowApp() {
         onToggleMute={() => emitIslandAction({ type: 'toggle_mute' })}
         onSetVolume={(percent) => emitIslandAction({ type: 'set_volume', percent })}
         onCaptureScreenshot={() => emitIslandAction({ type: 'capture_screenshot' })}
+        onCaptureRegion={() => emitIslandAction({ type: 'capture_region' })}
+        onRunOcr={() => emitIslandAction({ type: 'run_ocr' })}
+        onToggleEyeBreak={() => emitIslandAction({ type: 'toggle_eye_break' })}
+        onToggleHydration={() => emitIslandAction({ type: 'toggle_hydration' })}
+        onTriggerEyeBreakNow={() => emitIslandAction({ type: 'trigger_eye_break_now' })}
+        onSkipEyeBreak={() => emitIslandAction({ type: 'skip_eye_break' })}
         onWriteClipboard={(text) => emitIslandAction({ type: 'write_clipboard', text })}
         onPickScreenColor={async () => {
           await emitIslandAction({ type: 'pick_screen_color' });

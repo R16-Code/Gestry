@@ -14,9 +14,9 @@ use tauri_plugin_opener::OpenerExt;
 use win_media::{
     control_media_sync, get_keep_awake_sync, get_media_session_sync, get_system_pulse_sync,
     get_system_volume_sync, pick_screen_color_sync, read_clipboard_if_changed_sync,
-    scroll_os_sync, set_keep_awake_sync, set_system_volume_sync, start_global_hotkey_listener,
-    toggle_system_mute_sync, write_clipboard_text_sync, ClipboardUpdate, WindowsMediaInfo,
-    WindowsSystemPulse,
+    recognize_image_ocr_sync, scroll_os_sync, set_keep_awake_sync, set_system_volume_sync,
+    start_global_hotkey_listener, toggle_system_mute_sync, write_clipboard_text_sync,
+    ClipboardUpdate, WindowsMediaInfo, WindowsSystemPulse,
 };
 
 const DASHBOARD_DEFAULT_W: f64 = 960.0;
@@ -1040,6 +1040,297 @@ try {
     inspect_dropped_file(final_path)
 }
 
+fn run_region_capture_powershell(
+    out_path: &Path,
+    monitor_index: Option<usize>,
+) -> Result<bool, String> {
+    if let Some(parent) = out_path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let out_path_str = out_path.to_string_lossy().to_string();
+        let script = r#"
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class GestryDpi {
+    [DllImport("user32.dll")]
+    public static extern bool SetProcessDPIAware();
+}
+"@
+[void][GestryDpi]::SetProcessDPIAware()
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+$screens = [System.Windows.Forms.Screen]::AllScreens
+$idx = -1
+if ($env:GESTRY_MON_IDX -match '^\d+$') { $idx = [int]$env:GESTRY_MON_IDX }
+if ($idx -ge 0 -and $idx -lt $screens.Length) {
+    $scr = $screens[$idx]
+} else {
+    $scr = [System.Windows.Forms.Screen]::PrimaryScreen
+}
+$b = $scr.Bounds
+$fullBmp = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
+$gCap = [System.Drawing.Graphics]::FromImage($fullBmp)
+$gCap.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+$gCap.Dispose()
+
+$form = New-Object System.Windows.Forms.Form
+$form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+$form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+$form.Bounds = $b
+$form.TopMost = $true
+$form.ShowInTaskbar = $false
+$form.Cursor = [System.Windows.Forms.Cursors]::Cross
+$prop = $form.GetType().GetProperty("DoubleBuffered", [System.Reflection.BindingFlags]"Instance,NonPublic")
+if ($prop) { $prop.SetValue($form, $true, $null) }
+
+$state = @{
+    dragging = $false
+    start = [System.Drawing.Point]::Empty
+    cur = [System.Drawing.Point]::Empty
+    rect = [System.Drawing.Rectangle]::Empty
+    accepted = $false
+}
+
+$shadeBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(128, 0, 0, 0))
+$pen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(255, 212, 255, 0), 2)
+$badgeBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(230, 11, 11, 10))
+$badgeTextBrush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 212, 255, 0))
+$hintFont = New-Object System.Drawing.Font("Consolas", 10, [System.Drawing.FontStyle]::Bold)
+
+$form.Add_Paint({
+    param($s, $e)
+    $gr = $e.Graphics
+    $gr.DrawImage($fullBmp, 0, 0, $b.Width, $b.Height)
+    $gr.FillRectangle($shadeBrush, 0, 0, $b.Width, $b.Height)
+    if ($state.rect.Width -gt 0 -and $state.rect.Height -gt 0) {
+        $gr.DrawImage($fullBmp, $state.rect, $state.rect, [System.Drawing.GraphicsUnit]::Pixel)
+        $gr.DrawRectangle($pen, $state.rect)
+        $dimText = "$($state.rect.Width) x $($state.rect.Height)"
+        $ty = if ($state.rect.Y -gt 28) { $state.rect.Y - 24 } else { $state.rect.Y + 6 }
+        $gr.FillRectangle($badgeBrush, $state.rect.X, $ty, 96, 20)
+        $gr.DrawString($dimText, $hintFont, $badgeTextBrush, ($state.rect.X + 4), ($ty + 2))
+    } else {
+        $gr.FillRectangle($badgeBrush, 16, 16, 360, 26)
+        $gr.DrawString("Tarik untuk pilih area  |  Esc / Klik Kanan batal", $hintFont, $badgeTextBrush, 24, 21)
+    }
+})
+
+$form.Add_MouseDown({
+    param($s, $e)
+    if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Right) {
+        $state.accepted = $false
+        $form.Close()
+        return
+    }
+    if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) {
+        $state.dragging = $true
+        $state.start = $e.Location
+        $state.cur = $e.Location
+        $state.rect = [System.Drawing.Rectangle]::Empty
+        $form.Invalidate()
+    }
+})
+
+$form.Add_MouseMove({
+    param($s, $e)
+    if (-not $state.dragging) { return }
+    $state.cur = $e.Location
+    $rx = [Math]::Min($state.start.X, $state.cur.X)
+    $ry = [Math]::Min($state.start.Y, $state.cur.Y)
+    $rw = [Math]::Abs($state.cur.X - $state.start.X)
+    $rh = [Math]::Abs($state.cur.Y - $state.start.Y)
+    $state.rect = New-Object System.Drawing.Rectangle($rx, $ry, $rw, $rh)
+    $form.Invalidate()
+})
+
+$form.Add_MouseUp({
+    param($s, $e)
+    if (-not $state.dragging) { return }
+    $state.dragging = $false
+    if ($state.rect.Width -ge 8 -and $state.rect.Height -ge 8) {
+        $state.accepted = $true
+    }
+    $form.Close()
+})
+
+$form.Add_KeyDown({
+    param($s, $e)
+    if ($e.KeyCode -eq [System.Windows.Forms.Keys]::Escape) {
+        $state.accepted = $false
+        $form.Close()
+    }
+})
+
+$form.Add_Shown({ $form.Activate() })
+
+$exitCode = 2
+try {
+    [void]$form.ShowDialog()
+    if ($state.accepted -and $state.rect.Width -ge 8 -and $state.rect.Height -ge 8) {
+        $crop = New-Object System.Drawing.Bitmap($state.rect.Width, $state.rect.Height)
+        $gCrop = [System.Drawing.Graphics]::FromImage($crop)
+        try {
+            $dst = New-Object System.Drawing.Rectangle(0, 0, $state.rect.Width, $state.rect.Height)
+            $gCrop.DrawImage($fullBmp, $dst, $state.rect, [System.Drawing.GraphicsUnit]::Pixel)
+            $crop.Save($env:GESTRY_SHOT_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
+            $exitCode = 0
+        } finally {
+            $gCrop.Dispose()
+            $crop.Dispose()
+        }
+    }
+} finally {
+    $shadeBrush.Dispose()
+    $pen.Dispose()
+    $badgeBrush.Dispose()
+    $badgeTextBrush.Dispose()
+    $hintFont.Dispose()
+    $form.Dispose()
+    $fullBmp.Dispose()
+}
+exit $exitCode
+"#;
+        let mut cmd = std::process::Command::new("powershell.exe");
+        cmd.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-STA",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            script,
+        ])
+        .env("GESTRY_SHOT_OUT", &out_path_str)
+        .creation_flags(0x08000000);
+        if let Some(idx) = monitor_index {
+            cmd.env("GESTRY_MON_IDX", idx.to_string());
+        }
+        let out = cmd.output().map_err(|e| e.to_string())?;
+        if out.status.code() == Some(0) && out_path.exists() {
+            return Ok(true);
+        }
+        if out.status.code() == Some(2) {
+            return Ok(false);
+        }
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        if !err.is_empty() {
+            return Err(err);
+        }
+        Ok(false)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = monitor_index;
+        Err("Region capture hanya didukung di Windows".to_string())
+    }
+}
+
+#[tauri::command]
+async fn capture_region_to_shelf(
+    app: AppHandle,
+    monitor_index: Option<usize>,
+) -> Result<Option<DroppedFileInfo>, String> {
+    let was_visible = app
+        .get_webview_window("island")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    if was_visible {
+        if let Some(island) = app.get_webview_window("island") {
+            let _ = island.hide();
+        }
+    }
+
+    let captures_dir = app
+        .path()
+        .app_local_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir())
+        .join("captures");
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let out_path = captures_dir.join(format!("Gestry_Crop_{ts}.png"));
+    let out_path_for_task = out_path.clone();
+
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        if was_visible {
+            std::thread::sleep(std::time::Duration::from_millis(160));
+        }
+        let ok = run_region_capture_powershell(&out_path_for_task, monitor_index)?;
+        Ok::<Option<String>, String>(if ok {
+            Some(out_path_for_task.to_string_lossy().to_string())
+        } else {
+            None
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    if was_visible {
+        if let Some(island) = app.get_webview_window("island") {
+            let _ = island.show();
+            let _ = island.set_always_on_top(true);
+        }
+    }
+
+    match res? {
+        Some(path) => inspect_dropped_file(path).map(Some),
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
+async fn ocr_screen_region(
+    app: AppHandle,
+    monitor_index: Option<usize>,
+) -> Result<Option<String>, String> {
+    let was_visible = app
+        .get_webview_window("island")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    if was_visible {
+        if let Some(island) = app.get_webview_window("island") {
+            let _ = island.hide();
+        }
+    }
+
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let tmp_path = std::env::temp_dir().join(format!("gestry_ocr_{ts}.png"));
+    let tmp_path_for_task = tmp_path.clone();
+
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        if was_visible {
+            std::thread::sleep(std::time::Duration::from_millis(160));
+        }
+        let ok = run_region_capture_powershell(&tmp_path_for_task, monitor_index)?;
+        if !ok {
+            return Ok::<Option<String>, String>(None);
+        }
+        let tmp_str = tmp_path_for_task.to_string_lossy().to_string();
+        let ocr_res = recognize_image_ocr_sync(&tmp_str);
+        let _ = std::fs::remove_file(&tmp_path_for_task);
+        ocr_res.map(Some)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+
+    if was_visible {
+        if let Some(island) = app.get_webview_window("island") {
+            let _ = island.show();
+            let _ = island.set_always_on_top(true);
+        }
+    }
+
+    res
+}
+
 #[tauri::command]
 fn toggle_island(app: AppHandle) -> Result<bool, String> {
     if let Some(island) = app.get_webview_window("island") {
@@ -1186,6 +1477,8 @@ pub fn run() {
             get_clipboard_update,
             write_clipboard_text,
             capture_screenshot_to_shelf,
+            capture_region_to_shelf,
+            ocr_screen_region,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gestry Tauri application");

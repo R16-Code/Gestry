@@ -30,6 +30,8 @@ pub struct WindowsSystemPulse {
     pub ram_used_gb: Option<f32>,
     pub ram_total_gb: Option<f32>,
     pub cpu_percent: Option<u8>,
+    pub net_down_kbps: Option<u32>,
+    pub net_up_kbps: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -47,14 +49,19 @@ mod platform_impl {
         Mutex, OnceLock,
     };
     use windows::{
-        Media::Control::{
-            GlobalSystemMediaTransportControlsSession,
-            GlobalSystemMediaTransportControlsSessionManager,
-            GlobalSystemMediaTransportControlsSessionMediaProperties,
-            GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+        core::HSTRING,
+        Graphics::Imaging::BitmapDecoder,
+        Media::{
+            Control::{
+                GlobalSystemMediaTransportControlsSession,
+                GlobalSystemMediaTransportControlsSessionManager,
+                GlobalSystemMediaTransportControlsSessionMediaProperties,
+                GlobalSystemMediaTransportControlsSessionPlaybackStatus,
+            },
+            Ocr::OcrEngine,
         },
         Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation},
-        Storage::Streams::DataReader,
+        Storage::{FileAccessMode, StorageFile, Streams::DataReader},
         Win32::{
             Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
             Foundation::{BOOL, FILETIME, HANDLE, HGLOBAL, HWND, POINT},
@@ -62,6 +69,10 @@ mod platform_impl {
             Media::Audio::{
                 eConsole, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator,
                 MMDeviceEnumerator,
+            },
+            NetworkManagement::{
+                IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2},
+                Ndis::IfOperStatusUp,
             },
             System::{
                 Com::{
@@ -94,8 +105,69 @@ mod platform_impl {
 
     static THUMB_CACHE: OnceLock<Mutex<(String, Option<String>)>> = OnceLock::new();
     static PREV_CPU_TIMES: OnceLock<Mutex<(u64, u64, u64)>> = OnceLock::new();
+    static PREV_NET_BYTES: OnceLock<Mutex<(std::time::Instant, u64, u64)>> = OnceLock::new();
     static KEEP_AWAKE_ACTIVE: AtomicBool = AtomicBool::new(false);
     static KEEP_AWAKE_THREAD: OnceLock<()> = OnceLock::new();
+
+    fn sample_network_speed_kbps() -> (Option<u32>, Option<u32>) {
+        let mut table_ptr: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+        let err = unsafe { GetIfTable2(&mut table_ptr) };
+        if err.0 != 0 || table_ptr.is_null() {
+            return (None, None);
+        }
+
+        let (in_bytes, out_bytes) = {
+            let count = unsafe { (*table_ptr).NumEntries as usize };
+            let rows = unsafe { std::slice::from_raw_parts((*table_ptr).Table.as_ptr(), count) };
+
+            let mut hw_in = 0u64;
+            let mut hw_out = 0u64;
+            let mut any_in = 0u64;
+            let mut any_out = 0u64;
+
+            for row in rows {
+                if row.OperStatus != IfOperStatusUp {
+                    continue;
+                }
+                let is_hw = (row.InterfaceAndOperStatusFlags._bitfield & 1) != 0;
+                if (row.Type == 6 || row.Type == 71) && is_hw && row.PhysicalAddressLength > 0 {
+                    hw_in = hw_in.saturating_add(row.InOctets);
+                    hw_out = hw_out.saturating_add(row.OutOctets);
+                } else if row.Type != 24 && row.Type != 131 && row.PhysicalAddressLength > 0 {
+                    any_in = any_in.saturating_add(row.InOctets);
+                    any_out = any_out.saturating_add(row.OutOctets);
+                }
+            }
+
+            if hw_in > 0 || hw_out > 0 {
+                (hw_in, hw_out)
+            } else {
+                (any_in, any_out)
+            }
+        };
+
+        unsafe {
+            FreeMibTable(table_ptr as *const std::ffi::c_void);
+        }
+
+        let now = std::time::Instant::now();
+        let lock = PREV_NET_BYTES.get_or_init(|| Mutex::new((now, in_bytes, out_bytes)));
+        if let Ok(mut guard) = lock.lock() {
+            let (prev_time, prev_in, prev_out) = *guard;
+            *guard = (now, in_bytes, out_bytes);
+            let elapsed = now.duration_since(prev_time).as_secs_f64();
+            if elapsed >= 0.25 && in_bytes >= prev_in && out_bytes >= prev_out {
+                let down_kbps = (((in_bytes - prev_in) as f64 / elapsed) / 1024.0)
+                    .round()
+                    .max(0.0) as u32;
+                let up_kbps = (((out_bytes - prev_out) as f64 / elapsed) / 1024.0)
+                    .round()
+                    .max(0.0) as u32;
+                return (Some(down_kbps), Some(up_kbps));
+            }
+        }
+        (None, None)
+    }
 
     fn filetime_to_u64(ft: FILETIME) -> u64 {
         ((ft.dwHighDateTime as u64) << 32) | (ft.dwLowDateTime as u64)
@@ -547,6 +619,11 @@ mod platform_impl {
             }
         }
 
+        // 7. Live Network Throughput (KB/s via GetIfTable2)
+        let (down_kbps, up_kbps) = sample_network_speed_kbps();
+        pulse.net_down_kbps = down_kbps;
+        pulse.net_up_kbps = up_kbps;
+
         pulse
     }
 
@@ -727,6 +804,69 @@ mod platform_impl {
         }
         Ok(unsafe { GetClipboardSequenceNumber() })
     }
+
+    pub fn recognize_image_ocr_sync(image_path: &str) -> Result<String, String> {
+        ensure_com();
+        let hpath = HSTRING::from(image_path);
+        let file = StorageFile::GetFileFromPathAsync(&hpath)
+            .map_err(|e| e.to_string())?
+            .get()
+            .map_err(|e| e.to_string())?;
+        let stream = file
+            .OpenAsync(FileAccessMode::Read)
+            .map_err(|e| e.to_string())?
+            .get()
+            .map_err(|e| e.to_string())?;
+        let decoder = BitmapDecoder::CreateAsync(&stream)
+            .map_err(|e| e.to_string())?
+            .get()
+            .map_err(|e| e.to_string())?;
+        let bitmap = decoder
+            .GetSoftwareBitmapAsync()
+            .map_err(|e| e.to_string())?
+            .get()
+            .map_err(|e| e.to_string())?;
+
+        let engine = OcrEngine::TryCreateFromUserProfileLanguages()
+            .or_else(|_| {
+                let langs = OcrEngine::AvailableRecognizerLanguages()?;
+                let first = langs.GetAt(0)?;
+                OcrEngine::TryCreateFromLanguage(&first)
+            })
+            .map_err(|e| format!("Windows OCR engine tidak tersedia: {e}"))?;
+
+        let result = engine
+            .RecognizeAsync(&bitmap)
+            .map_err(|e| e.to_string())?
+            .get()
+            .map_err(|e| e.to_string())?;
+
+        if let Ok(lines) = result.Lines() {
+            let count = lines.Size().unwrap_or(0);
+            if count > 0 {
+                let mut collected = Vec::with_capacity(count as usize);
+                for idx in 0..count {
+                    if let Ok(line) = lines.GetAt(idx) {
+                        if let Ok(txt) = line.Text() {
+                            let s = txt.to_string_lossy().trim().to_string();
+                            if !s.is_empty() {
+                                collected.push(s);
+                            }
+                        }
+                    }
+                }
+                if !collected.is_empty() {
+                    return Ok(collected.join("\n"));
+                }
+            }
+        }
+
+        let fallback = result
+            .Text()
+            .map(|s| s.to_string_lossy().trim().to_string())
+            .unwrap_or_default();
+        Ok(fallback)
+    }
 }
 
 #[cfg(not(windows))]
@@ -782,11 +922,15 @@ mod platform_impl {
     pub fn write_clipboard_text_sync(_text: &str) -> Result<u32, String> {
         Err("Clipboard Win32 hanya tersedia di Windows".to_string())
     }
+
+    pub fn recognize_image_ocr_sync(_image_path: &str) -> Result<String, String> {
+        Err("Windows OCR hanya tersedia di Windows".to_string())
+    }
 }
 
 pub use platform_impl::{
     control_media_sync, get_keep_awake_sync, get_media_session_sync, get_system_pulse_sync,
     get_system_volume_sync, pick_screen_color_sync, read_clipboard_if_changed_sync,
-    scroll_os_sync, set_keep_awake_sync, set_system_volume_sync, start_global_hotkey_listener,
-    toggle_system_mute_sync, write_clipboard_text_sync,
+    recognize_image_ocr_sync, scroll_os_sync, set_keep_awake_sync, set_system_volume_sync,
+    start_global_hotkey_listener, toggle_system_mute_sync, write_clipboard_text_sync,
 };

@@ -7,6 +7,7 @@ import type {
   AiChatMessage,
   AiProviderId,
   CompanionState,
+  EyeStyleId,
   GestureEvent,
   GestureHoldPreview,
   HoverSensitivity,
@@ -76,6 +77,13 @@ interface DynamicIslandProps {
   gazeY: number;
   peekDirection: number;
   calmMode: boolean;
+  eyeStyle?: EyeStyleId;
+  eyeBreakEnabled?: boolean;
+  eyeBreakIntervalMinutes?: number;
+  eyeBreakDurationSeconds?: number;
+  eyeBreakRemainingSec?: number;
+  hydrationEnabled?: boolean;
+  hydrationIntervalMinutes?: number;
   autoHideIsland?: boolean;
   islandPosition?: IslandPosition;
   hoverSensitivity?: HoverSensitivity;
@@ -141,6 +149,12 @@ interface DynamicIslandProps {
   onToggleMute?: () => void;
   onSetVolume?: (percent: number) => void;
   onCaptureScreenshot?: () => void;
+  onCaptureRegion?: () => void;
+  onRunOcr?: () => void;
+  onToggleEyeBreak?: () => void;
+  onToggleHydration?: () => void;
+  onTriggerEyeBreakNow?: () => void;
+  onSkipEyeBreak?: () => void;
   onWriteClipboard?: (text: string) => void;
   onPickScreenColor?: () => Promise<string | null>;
   onNotifyIsland?: (label: string, tone?: IslandEvent['tone']) => void;
@@ -157,6 +171,12 @@ function formatClock(sec: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
+function formatNetSpeed(kbps?: number | null): string {
+  if (typeof kbps !== 'number' || !Number.isFinite(kbps) || kbps < 0) return '0 KB/s';
+  if (kbps >= 1024) return `${(kbps / 1024).toFixed(1)} MB/s`;
+  return `${Math.round(kbps)} KB/s`;
+}
+
 function formatAudioDeviceLabel(raw?: string): string {
   if (!raw || !raw.trim()) return 'Default';
   const stripped = raw.split('(')[0].replace(/[()]+/g, '').trim();
@@ -169,6 +189,13 @@ export function DynamicIsland({
   gazeY,
   peekDirection,
   calmMode,
+  eyeStyle = 'neo',
+  eyeBreakEnabled = false,
+  eyeBreakIntervalMinutes = 20,
+  eyeBreakDurationSeconds = 20,
+  eyeBreakRemainingSec = 0,
+  hydrationEnabled = false,
+  hydrationIntervalMinutes = 60,
   autoHideIsland = false,
   islandPosition = 'top_center',
   hoverSensitivity = 'normal',
@@ -229,6 +256,12 @@ export function DynamicIsland({
   onToggleMute,
   onSetVolume,
   onCaptureScreenshot,
+  onCaptureRegion,
+  onRunOcr,
+  onToggleEyeBreak,
+  onToggleHydration,
+  onTriggerEyeBreakNow,
+  onSkipEyeBreak,
   onWriteClipboard,
   onPickScreenColor,
   onNotifyIsland,
@@ -239,7 +272,7 @@ export function DynamicIsland({
 }: DynamicIslandProps) {
   const [expanded, setExpanded] = useState(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab>('main');
-  const [timerMode, setTimerMode] = useState<'countdown' | 'reminder'>('countdown');
+  const [timerMode, setTimerMode] = useState<'countdown' | 'reminder' | 'wellness'>('countdown');
   const [timerDraftMinutes, setTimerDraftMinutes] = useState(String(focusMinutes));
   const [dragHover, setDragHover] = useState(false);
   const [shelfDraft, setShelfDraft] = useState('');
@@ -387,9 +420,11 @@ export function DynamicIsland({
   const isDragHovering = dragHover || Boolean(externalDragHover);
   const sourceLabel = currentTrack?.sourceLabel ?? 'MEDIA';
   const isDistractionAlert = Boolean(focusDistracted && focusActive);
+  const isEyeBreakActive = (eyeBreakRemainingSec ?? 0) > 0;
   const isOverriddenByAlert =
     isDragHovering ||
     Boolean(livePickingColor) ||
+    isEyeBreakActive ||
     companionState === 'peek_alert' ||
     isDistractionAlert ||
     showVolume ||
@@ -406,6 +441,7 @@ export function DynamicIsland({
     hoverGrace ||
     isDragHovering ||
     Boolean(livePickingColor) ||
+    isEyeBreakActive ||
     isDistractionAlert ||
     companionState === 'peek_alert' ||
     showVolume ||
@@ -461,6 +497,7 @@ export function DynamicIsland({
   const pillHeadline = (() => {
     if (livePickingColor) return `PILIH WARNA ${livePickingColor} · KLIK KIRI`;
     if (isDragHovering) return 'LEPAS UNTUK SIMPAN';
+    if (isEyeBreakActive) return `ISTIRAHAT MATA · ${eyeBreakRemainingSec}d`;
     if (companionState === 'peek_alert') return 'ADA ORANG MENGINTIP!';
     if (isDistractionAlert) return `EH, LAGI FOKUS! ${formatClock(focusRemainingSec)}`;
     if (showVolume) return `VOLUME ${volumeOverlay}%`;
@@ -501,6 +538,7 @@ export function DynamicIsland({
   const borderColorClass = (() => {
     if (isDragHovering) return 'border-[var(--accent)]';
     if (companionState === 'peek_alert' || isDistractionAlert) return 'border-[#FF4D2E]';
+    if (isEyeBreakActive) return 'border-[#39FF88]';
     if (showVolume || showGestureBanner || showHoldProgress || isHandSignaling) {
       return 'border-[var(--accent)]';
     }
@@ -726,6 +764,7 @@ export function DynamicIsland({
           <div className="w-full h-[26px] px-2.5 flex items-center justify-between gap-2">
             <GestryEyes
               mood={companionState}
+              eyeStyle={eyeStyle}
               eventReaction={eyeEventReaction}
               gazeX={gazeX}
               gazeY={gazeY}
@@ -820,6 +859,7 @@ export function DynamicIsland({
                       ? 'gesture'
                       : companionState
                 }
+                eyeStyle={eyeStyle}
                 eventReaction={eyeEventReaction}
                 gazeX={islandHovered ? islandPointerGaze.x : gazeX}
                 gazeY={islandHovered ? islandPointerGaze.y : gazeY}
@@ -929,7 +969,9 @@ export function DynamicIsland({
                         className={`${shouldMarquee ? 'island-marquee-track' : 'truncate'} text-[11px] font-bold tracking-wide ${
                           companionState === 'peek_alert' || isDistractionAlert
                             ? 'text-[#FF4D2E]'
-                            : showVolume || showGestureBanner || showHoldProgress || isHandSignaling
+                            : isEyeBreakActive
+                              ? 'text-[#39FF88]'
+                              : showVolume || showGestureBanner || showHoldProgress || isHandSignaling
                               ? 'text-[var(--accent)]'
                               : islandEvent
                                 ? islandEvent.tone === 'danger'
@@ -993,6 +1035,19 @@ export function DynamicIsland({
 
           {!expanded && (
             <div className="flex items-center gap-1 shrink-0">
+              {isEyeBreakActive && onSkipEyeBreak && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSkipEyeBreak();
+                  }}
+                  title="Lewati istirahat mata kali ini"
+                  className="px-2 h-6 rounded-[4px] border border-[#383732] bg-[#1E1E1B] hover:border-[#39FF88] text-[10px] font-bold text-[#F5F2EB] cursor-pointer"
+                >
+                  Lewati
+                </button>
+              )}
               {showStandbyHoverBar && (
                 <>
                   <button
@@ -1442,28 +1497,40 @@ export function DynamicIsland({
                       </div>
                     </div>
 
-                    {/* Card 4: Wi-Fi Network (Full card width, zero artificial truncation) */}
+                    {/* Card 4: Wi-Fi Network + Live Speed */}
                     <div
                       title={systemStatus?.wifiConnected ? systemStatus.wifiSsid || 'Terhubung' : 'Tidak terhubung'}
-                      className="px-2.5 py-1.5 rounded-[5px] border border-[#272723] bg-[#0B0B0A] flex items-center justify-between gap-1.5 min-w-0"
+                      className="px-2.5 py-1.5 rounded-[5px] border border-[#272723] bg-[#0B0B0A] space-y-1 min-w-0"
                     >
-                      <span className="text-[#7F7B71] font-bold shrink-0">WI-FI</span>
-                      <div className="flex items-center gap-1.5 min-w-0 flex-1 justify-end">
+                      <div className="flex items-center justify-between gap-1.5 min-w-0">
+                        <span className="text-[#7F7B71] font-bold shrink-0">WI-FI</span>
+                        <div className="flex items-center gap-1.5 min-w-0 flex-1 justify-end">
+                          <span
+                            aria-hidden="true"
+                            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                              systemStatus?.wifiConnected ? 'bg-[#39FF88]' : 'bg-[#FF4D2E]'
+                            }`}
+                          />
+                          <span
+                            className={`font-bold truncate ${
+                              systemStatus?.wifiConnected ? 'text-[#39FF88]' : 'text-[#FF4D2E]'
+                            }`}
+                          >
+                            {systemStatus?.wifiConnected
+                              ? systemStatus.wifiSsid || 'Online'
+                              : 'Offline'}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between gap-1 text-[9px] text-[#7F7B71]">
                         <span
-                          aria-hidden="true"
-                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                            systemStatus?.wifiConnected ? 'bg-[#39FF88]' : 'bg-[#FF4D2E]'
-                          }`}
-                        />
-                        <span
-                          className={`font-bold truncate ${
-                            systemStatus?.wifiConnected ? 'text-[#39FF88]' : 'text-[#FF4D2E]'
-                          }`}
+                          className={
+                            (systemStatus?.netDownKbps ?? 0) > 10 ? 'text-[#39FF88]' : 'text-[#B5B0A4]'
+                          }
                         >
-                          {systemStatus?.wifiConnected
-                            ? systemStatus.wifiSsid || 'Online'
-                            : 'Offline'}
+                          ↓ {formatNetSpeed(systemStatus?.netDownKbps)}
                         </span>
+                        <span>↑ {formatNetSpeed(systemStatus?.netUpKbps)}</span>
                       </div>
                     </div>
                   </div>
@@ -1546,10 +1613,10 @@ export function DynamicIsland({
                 </div>
               )}
 
-              {/* Tab 2: Timer & Pengingat Jam */}
+              {/* Tab 2: Timer, Pengingat Jam & Kesehatan */}
               {drawerTab === 'timer' && (
                 <div className="rounded-[5px] border border-[#2C2C27] bg-[#181815] p-2.5 space-y-2">
-                  <div className="grid grid-cols-2 gap-1 p-0.5 rounded-[4px] bg-[#0B0B0A] border border-[#272723]">
+                  <div className="grid grid-cols-3 gap-1 p-0.5 rounded-[4px] bg-[#0B0B0A] border border-[#272723]">
                     <button
                       type="button"
                       onClick={() => setTimerMode('countdown')}
@@ -1559,7 +1626,7 @@ export function DynamicIsland({
                           : 'text-[#B5B0A4] hover:text-[#F5F2EB]'
                       }`}
                     >
-                      Hitung Mundur
+                      Fokus
                     </button>
                     <button
                       type="button"
@@ -1570,11 +1637,82 @@ export function DynamicIsland({
                           : 'text-[#B5B0A4] hover:text-[#F5F2EB]'
                       }`}
                     >
-                      Pengingat Jam ({toolsState.reminders.filter((r) => r.enabled).length})
+                      Pengingat ({toolsState.reminders.filter((r) => r.enabled).length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTimerMode('wellness')}
+                      className={`min-h-[24px] rounded-[3px] text-[10px] font-bold cursor-pointer ${
+                        timerMode === 'wellness'
+                          ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                          : 'text-[#B5B0A4] hover:text-[#F5F2EB]'
+                      }`}
+                    >
+                      Sehat
                     </button>
                   </div>
 
-                  {timerMode === 'countdown' ? (
+                  {timerMode === 'wellness' ? (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[4px] bg-[#0B0B0A] border border-[#272723]">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-bold text-[#F5F2EB]">
+                            Istirahat Mata ({eyeBreakIntervalMinutes}m / {eyeBreakDurationSeconds}d)
+                          </p>
+                          <p className="text-[10px] text-[#B5B0A4]">
+                            {eyeBreakEnabled ? 'Aktif — jeda pandangan rutin' : 'Nonaktif'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {onTriggerEyeBreakNow && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExpanded(false);
+                                onTriggerEyeBreakNow();
+                              }}
+                              className="px-2 py-1 rounded-[3px] border border-[#383732] bg-[#141412] hover:border-[var(--accent)] text-[10px] font-bold text-[#B5B0A4] hover:text-[var(--accent)] cursor-pointer"
+                            >
+                              Uji
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => onToggleEyeBreak?.()}
+                            className={`px-2 py-1 rounded-[3px] border text-[10px] font-extrabold cursor-pointer ${
+                              eyeBreakEnabled
+                                ? 'border-[#39FF88] bg-[#10291B] text-[#39FF88]'
+                                : 'border-[#383732] bg-[#141412] text-[#B5B0A4]'
+                            }`}
+                          >
+                            {eyeBreakEnabled ? 'ON' : 'OFF'}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[4px] bg-[#0B0B0A] border border-[#272723]">
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-bold text-[#F5F2EB]">
+                            Pengingat Minum Air (tiap {hydrationIntervalMinutes}m)
+                          </p>
+                          <p className="text-[10px] text-[#B5B0A4]">
+                            {hydrationEnabled ? 'Aktif — notifikasi minum halus' : 'Nonaktif'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onToggleHydration?.()}
+                          className={`px-2 py-1 rounded-[3px] border text-[10px] font-extrabold cursor-pointer shrink-0 ${
+                            hydrationEnabled
+                              ? 'border-[#39FF88] bg-[#10291B] text-[#39FF88]'
+                              : 'border-[#383732] bg-[#141412] text-[#B5B0A4]'
+                          }`}
+                        >
+                          {hydrationEnabled ? 'ON' : 'OFF'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : timerMode === 'countdown' ? (
                     <>
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
@@ -1927,17 +2065,17 @@ export function DynamicIsland({
               {/* Tab 4: Shelf 2.0 (Native 1-Click Copy + Open + Reveal) */}
               {drawerTab === 'shelf' && (
                 <div className="rounded-[5px] border border-[#2C2C27] bg-[#181815] p-2.5 space-y-2">
-                  <form onSubmit={handleAddDraft} className="flex gap-1.5">
+                  <form onSubmit={handleAddDraft} className="flex gap-1">
                     <input
                       type="text"
                       value={shelfDraft}
                       onChange={(e) => setShelfDraft(e.target.value)}
-                      placeholder="Simpan catatan atau link cepat..."
-                      className="flex-1 min-w-0 rounded-[4px] bg-[#0B0B0A] border border-[#383732] focus:border-[var(--accent)] px-2.5 py-1.5 text-xs text-[#F5F2EB] placeholder:text-[#7F7B71]"
+                      placeholder="Catatan atau link..."
+                      className="flex-1 min-w-0 rounded-[4px] bg-[#0B0B0A] border border-[#383732] focus:border-[var(--accent)] px-2 py-1.5 text-xs text-[#F5F2EB] placeholder:text-[#7F7B71]"
                     />
                     <button
                       type="submit"
-                      className="min-h-[30px] px-2.5 rounded-[4px] border border-[#383732] bg-[#1E1E1B] hover:border-[var(--accent)] hover:text-[var(--accent)] text-[11px] font-bold cursor-pointer shrink-0"
+                      className="min-h-[30px] px-2 rounded-[4px] border border-[#383732] bg-[#1E1E1B] hover:border-[var(--accent)] hover:text-[var(--accent)] text-[11px] font-bold cursor-pointer shrink-0"
                     >
                       Simpan
                     </button>
@@ -1965,10 +2103,23 @@ export function DynamicIsland({
                           setExpanded(false);
                           window.setTimeout(() => onCaptureScreenshot(), 120);
                         }}
-                        title="Tangkap screenshot layar langsung ke Shelf"
-                        className="min-h-[30px] px-2.5 rounded-[4px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-[11px] font-extrabold cursor-pointer shrink-0"
+                        title="Tangkap screenshot layar penuh langsung ke Shelf"
+                        className="min-h-[30px] px-2 rounded-[4px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-[11px] font-extrabold cursor-pointer shrink-0"
                       >
-                        Capture
+                        Layar
+                      </button>
+                    )}
+                    {onCaptureRegion && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setExpanded(false);
+                          window.setTimeout(() => onCaptureRegion(), 120);
+                        }}
+                        title="Pilih & potong area layar ke Shelf + Clipboard"
+                        className="min-h-[30px] px-2 rounded-[4px] border border-[var(--accent)] bg-[#141410] hover:bg-[var(--accent)] text-[var(--accent)] hover:text-[var(--accent-ink)] text-[11px] font-extrabold cursor-pointer shrink-0"
+                      >
+                        Area
                       </button>
                     )}
                   </form>
@@ -2236,6 +2387,19 @@ export function DynamicIsland({
                         >
                           {toolsState.clipboardPaused ? 'Jeda' : 'Aktif'}
                         </button>
+                        {onRunOcr && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setExpanded(false);
+                              window.setTimeout(() => onRunOcr(), 120);
+                            }}
+                            title="Pilih area layar untuk salin teks (Windows OCR offline)"
+                            className="px-2 py-1 rounded-[4px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] text-[10px] font-extrabold cursor-pointer shrink-0"
+                          >
+                            OCR
+                          </button>
+                        )}
                         {toolsState.clipboardHistory.some((c) => !c.pinned) && (
                           <button
                             type="button"

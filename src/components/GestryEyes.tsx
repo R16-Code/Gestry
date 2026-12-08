@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CompanionState } from '../core/types';
+import type { CompanionState, EyeStyleId } from '../core/types';
 
 export type EyeMood = CompanionState;
 
@@ -26,6 +26,7 @@ interface GestryEyesProps {
   isHovered?: boolean;
   isDragHover?: boolean;
   interactive?: boolean;
+  eyeStyle?: EyeStyleId;
   onPoke?: () => void;
   size?: 'xs' | 'sm' | 'md' | 'lg';
 }
@@ -43,6 +44,7 @@ export function GestryEyes({
   isHovered = false,
   isDragHover = false,
   interactive = false,
+  eyeStyle = 'neo',
   onPoke,
   size = 'sm',
 }: GestryEyesProps) {
@@ -692,6 +694,23 @@ export function GestryEyes({
     }
 
     if (isHovered) {
+      if (eyeStyle === 'pill') {
+        return (
+          <g style={gazeTransformStyle}>
+            {renderSolidBlock(15, 5, 19, 26, 9, '#F5F2EB', { glint: true })}
+            {renderSolidBlock(50, 10, 19, 16, 8, '#F5F2EB', { glint: true })}
+          </g>
+        );
+      }
+      if (eyeStyle === 'visor') {
+        return (
+          <g style={gazeTransformStyle}>
+            <rect x={11} y={10} width={27} height={14} rx={3} fill="#F5F2EB" />
+            <rect x={46} y={13} width={27} height={10} rx={3} fill="#F5F2EB" />
+            <rect x={14} y={13} width={21} height={2.5} rx={1} fill="#FFFFFF" opacity={0.8} />
+          </g>
+        );
+      }
       return (
         <g style={gazeTransformStyle}>
           {renderSolidBlock(14, 6, 22, 24, 5, '#F5F2EB', { glint: true })}
@@ -741,7 +760,25 @@ export function GestryEyes({
       );
     }
 
-    // Default glowing Cozmo/Vector solid eyes
+    // Default eyes adapted by selected EyeStyleId
+    if (eyeStyle === 'pill') {
+      return (
+        <g style={gazeTransformStyle}>
+          {renderSolidBlock(16, 6, 18, 24, 9, '#F5F2EB', { glint: true })}
+          {renderSolidBlock(50, 6, 18, 24, 9, '#F5F2EB', { glint: true })}
+        </g>
+      );
+    }
+    if (eyeStyle === 'visor') {
+      return (
+        <g style={gazeTransformStyle}>
+          <rect x={11} y={12} width={27} height={12} rx={3} fill="#F5F2EB" />
+          <rect x={46} y={12} width={27} height={12} rx={3} fill="#F5F2EB" />
+          <rect x={14} y={14.5} width={21} height={2.5} rx={1} fill="var(--accent)" opacity={0.85} />
+          <rect x={49} y={14.5} width={21} height={2.5} rx={1} fill="var(--accent)" opacity={0.85} />
+        </g>
+      );
+    }
     return (
       <g style={gazeTransformStyle}>
         {renderSolidBlock(14, 8, 22, 20, 5, '#F5F2EB', { glint: true })}

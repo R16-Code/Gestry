@@ -12,6 +12,8 @@ interface ToolsViewProps {
   onPickScreenColor: () => Promise<string | null>;
   onWriteClipboard?: (text: string) => void;
   onCaptureScreenshot?: () => void;
+  onCaptureRegion?: () => void;
+  onRunOcr?: () => void;
   onNotifyIsland: (label: string, tone?: IslandEvent['tone']) => void;
 }
 
@@ -33,6 +35,8 @@ export function ToolsView({
   onPickScreenColor,
   onWriteClipboard,
   onCaptureScreenshot,
+  onCaptureRegion,
+  onRunOcr,
   onNotifyIsland,
 }: ToolsViewProps) {
   const [checkDraft, setCheckDraft] = useState('');
@@ -106,14 +110,36 @@ export function ToolsView({
             Utilitas cepat yang tersimpan otomatis dan terhubung langsung ke Dynamic Island.
           </p>
         </div>
-        {onCaptureScreenshot && (
-          <button
-            type="button"
-            onClick={onCaptureScreenshot}
-            className="brutal-btn-accent min-h-[34px] px-3.5 py-1.5 rounded-[6px] text-xs font-extrabold cursor-pointer shrink-0"
-          >
-            Screenshot ke Shelf
-          </button>
+        {(onCaptureScreenshot || onCaptureRegion || onRunOcr) && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {onRunOcr && (
+              <button
+                type="button"
+                onClick={onRunOcr}
+                className="brutal-btn min-h-[34px] px-3 py-1.5 rounded-[6px] hover:border-[var(--accent)] hover:text-[var(--accent)] text-xs font-bold cursor-pointer"
+              >
+                OCR Teks Layar
+              </button>
+            )}
+            {onCaptureRegion && (
+              <button
+                type="button"
+                onClick={onCaptureRegion}
+                className="brutal-btn min-h-[34px] px-3 py-1.5 rounded-[6px] hover:border-[var(--accent)] hover:text-[var(--accent)] text-xs font-bold cursor-pointer"
+              >
+                Capture Area
+              </button>
+            )}
+            {onCaptureScreenshot && (
+              <button
+                type="button"
+                onClick={onCaptureScreenshot}
+                className="brutal-btn-accent min-h-[34px] px-3.5 py-1.5 rounded-[6px] text-xs font-extrabold cursor-pointer"
+              >
+                Screenshot ke Shelf
+              </button>
+            )}
+          </div>
         )}
       </header>
 

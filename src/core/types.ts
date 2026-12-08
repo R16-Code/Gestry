@@ -15,6 +15,8 @@ export type IslandWindowMode = 'slim' | 'collapsed' | 'hover' | 'expanded';
 
 export type AccentThemeId = 'lime' | 'cyan' | 'amber' | 'rose' | 'white';
 
+export type EyeStyleId = 'neo' | 'pill' | 'visor';
+
 export type HoverSensitivity = 'fast' | 'normal' | 'relaxed';
 
 export interface MonitorInfo {
@@ -45,6 +47,8 @@ export interface SystemStatusSummary {
   ramUsedGb?: number | null;
   ramTotalGb?: number | null;
   cpuPercent?: number | null;
+  netDownKbps?: number | null;
+  netUpKbps?: number | null;
 }
 
 export interface IslandEvent {
@@ -205,7 +209,13 @@ export interface UserSettings {
   islandPosition: IslandPosition;
   islandMonitorIndex: number | null;
   accentTheme: AccentThemeId;
+  eyeStyle: EyeStyleId;
   hoverSensitivity: HoverSensitivity;
+  eyeBreakEnabled: boolean;
+  eyeBreakIntervalMinutes: number;
+  eyeBreakDurationSeconds: number;
+  hydrationEnabled: boolean;
+  hydrationIntervalMinutes: number;
   airGestureEnabled: boolean;
   pinchVolumeEnabled: boolean;
   peekGuardEnabled: boolean;
