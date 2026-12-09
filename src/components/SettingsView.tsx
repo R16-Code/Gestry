@@ -283,37 +283,54 @@ export function SettingsView({
                       </button>
                     )}
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onUpdateSettings({ islandMonitorIndex: null })}
-                      className={`min-h-[30px] px-2.5 py-1 rounded-[6px] border text-[11px] font-bold cursor-pointer transition-colors ${
-                        settings.islandMonitorIndex === null
-                          ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
-                          : 'bg-[#0B0B0A] border-[#2E2E29] hover:border-[#4A4940] text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                      }`}
-                    >
-                      Utama (Otomatis)
-                    </button>
-                    {monitors.map((m) => {
-                      const selected = settings.islandMonitorIndex === m.index;
-                      return (
-                        <button
-                          key={m.index}
-                          type="button"
-                          onClick={() => onUpdateSettings({ islandMonitorIndex: m.index })}
-                          className={`min-h-[30px] px-2.5 py-1 rounded-[6px] border font-mono-num text-[10px] font-bold cursor-pointer transition-colors ${
-                            selected
-                              ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
-                              : 'bg-[#0B0B0A] border-[#2E2E29] hover:border-[#4A4940] text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                          }`}
-                        >
-                          Layar {m.index + 1} · {m.width}×{m.height}
-                          {m.isPrimary ? ' ★' : ''}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {monitors.length === 1 ? (
+                    <div className="rounded-[6px] border border-[#262622] bg-[#0B0B0A] px-3 py-2 space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="font-mono-num font-bold text-[var(--ink)]">
+                          1 layar aktif · Layar {monitors[0].index + 1} ({monitors[0].width}×
+                          {monitors[0].height})
+                        </span>
+                        <span className="font-mono-num text-[10px] font-bold text-[var(--good)]">
+                          Terhubung
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-[var(--ink-muted)]">
+                        Sambungkan monitor kedua jika ingin memindahkan Island ke layar lain.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateSettings({ islandMonitorIndex: null })}
+                        className={`min-h-[30px] px-2.5 py-1 rounded-[6px] border text-[11px] font-bold cursor-pointer transition-colors ${
+                          settings.islandMonitorIndex === null
+                            ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
+                            : 'bg-[#0B0B0A] border-[#2E2E29] hover:border-[#4A4940] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        Utama (Otomatis)
+                      </button>
+                      {monitors.map((m) => {
+                        const selected = settings.islandMonitorIndex === m.index;
+                        return (
+                          <button
+                            key={m.index}
+                            type="button"
+                            onClick={() => onUpdateSettings({ islandMonitorIndex: m.index })}
+                            className={`min-h-[30px] px-2.5 py-1 rounded-[6px] border font-mono-num text-[10px] font-bold cursor-pointer transition-colors ${
+                              selected
+                                ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
+                                : 'bg-[#0B0B0A] border-[#2E2E29] hover:border-[#4A4940] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                            }`}
+                          >
+                            Layar {m.index + 1} · {m.width}×{m.height}
+                            {m.isPrimary ? ' ★' : ''}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 

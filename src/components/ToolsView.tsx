@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { IslandEvent, ToolsWorkspaceState } from '../core/types';
-import { ClipboardIcon, NoteIcon, PipetteIcon, SunIcon, TrashIcon } from './Icons';
+import { CaptureIcon, ClipboardIcon, NoteIcon, PipetteIcon, SunIcon, TrashIcon } from './Icons';
 import { ToggleSwitch } from './ToggleSwitch';
 
 interface ToolsViewProps {
@@ -116,27 +116,36 @@ export function ToolsView({
               <button
                 type="button"
                 onClick={onRunOcr}
-                className="brutal-btn min-h-[34px] px-3 py-1.5 rounded-[6px] hover:border-[var(--accent)] hover:text-[var(--accent)] text-xs font-bold cursor-pointer"
+                className="brutal-btn inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-[6px] hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[#181814] text-xs font-bold cursor-pointer transition-colors"
               >
-                OCR Teks Layar
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5 shrink-0" aria-hidden="true">
+                  <path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2" />
+                  <path d="M8 9h8M12 9v7" />
+                </svg>
+                <span>OCR Teks Layar</span>
               </button>
             )}
             {onCaptureRegion && (
               <button
                 type="button"
                 onClick={onCaptureRegion}
-                className="brutal-btn min-h-[34px] px-3 py-1.5 rounded-[6px] hover:border-[var(--accent)] hover:text-[var(--accent)] text-xs font-bold cursor-pointer"
+                className="brutal-btn inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-[6px] hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[#181814] text-xs font-bold cursor-pointer transition-colors"
               >
-                Capture Area
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5 shrink-0" aria-hidden="true">
+                  <path d="M6 3v12a3 3 0 0 0 3 3h12" />
+                  <path d="M3 6h12a3 3 0 0 1 3 3v12" />
+                </svg>
+                <span>Capture Area</span>
               </button>
             )}
             {onCaptureScreenshot && (
               <button
                 type="button"
                 onClick={onCaptureScreenshot}
-                className="brutal-btn-accent min-h-[34px] px-3.5 py-1.5 rounded-[6px] text-xs font-extrabold cursor-pointer"
+                className="brutal-btn inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-[6px] hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[#181814] text-xs font-bold cursor-pointer transition-colors"
               >
-                Screenshot ke Shelf
+                <CaptureIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Screenshot Penuh</span>
               </button>
             )}
           </div>
