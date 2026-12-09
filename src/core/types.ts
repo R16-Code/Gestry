@@ -246,7 +246,7 @@ export interface DailyLog {
   recentActions: ActionLogEntry[];
 }
 
-export type AppView = 'home' | 'routines' | 'tools' | 'gestures' | 'ai' | 'settings';
+export type AppView = 'home' | 'routines' | 'tools' | 'history' | 'gestures' | 'ai' | 'settings';
 
 export type CameraStatus = 'off' | 'loading' | 'ready' | 'error';
 

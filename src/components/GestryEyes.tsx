@@ -697,17 +697,43 @@ export function GestryEyes({
       if (eyeStyle === 'pill') {
         return (
           <g style={gazeTransformStyle}>
-            {renderSolidBlock(15, 5, 19, 26, 9, '#F5F2EB', { glint: true })}
-            {renderSolidBlock(50, 10, 19, 16, 8, '#F5F2EB', { glint: true })}
+            {renderSolidBlock(14, 3, 22, 29, 11, '#FFF4DF', { glint: true, doubleGlint: true })}
+            {blinkPhase === 2 ? (
+              <rect x={49} y={17} width={20} height={3} rx={1.5} fill="#FFF4DF" />
+            ) : (
+              <path
+                d="M 49 20 Q 59 11 69 20"
+                stroke="#FFF4DF"
+                strokeWidth={4.5}
+                strokeLinecap="round"
+                fill="none"
+              />
+            )}
+            <rect x={5} y={25} width={7} height={3.5} rx={1.75} fill="#FF8FA3" opacity={0.78} />
+            <rect x={72} y={25} width={7} height={3.5} rx={1.75} fill="#FF8FA3" opacity={0.78} />
           </g>
         );
       }
       if (eyeStyle === 'visor') {
         return (
-          <g style={gazeTransformStyle}>
-            <rect x={11} y={10} width={27} height={14} rx={3} fill="#F5F2EB" />
-            <rect x={46} y={13} width={27} height={10} rx={3} fill="#F5F2EB" />
-            <rect x={14} y={13} width={21} height={2.5} rx={1} fill="#FFFFFF" opacity={0.8} />
+          <g style={{ ...gazeTransformStyle, filter: 'drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.55))' }}>
+            <rect x={5} y={7} width={74} height={22} rx={6} fill="#171715" stroke="var(--accent)" strokeWidth={2} />
+            <rect x={41} y={11} width={2} height={14} fill="#2E2D28" />
+            {blinkPhase === 2 ? (
+              <rect x={12} y={17} width={60} height={2.2} rx={1} fill="var(--accent)" opacity={0.85} />
+            ) : blinkPhase === 1 ? (
+              <>
+                <rect x={12} y={15.5} width={24} height={5} rx={1.5} fill="var(--accent)" />
+                <rect x={48} y={15.5} width={24} height={5} rx={1.5} fill="var(--accent)" />
+              </>
+            ) : (
+              <>
+                <rect x={12} y={11} width={24} height={14} rx={2} fill="var(--accent)" />
+                <rect x={48} y={15} width={24} height={6} rx={2} fill="var(--accent)" />
+                <rect x={14} y={13} width={20} height={2} rx={1} fill="#FFFFFF" opacity={0.85} />
+                <rect x={50} y={16.5} width={20} height={1.8} rx={0.9} fill="#FFFFFF" opacity={0.8} />
+              </>
+            )}
           </g>
         );
       }
@@ -723,6 +749,35 @@ export function GestryEyes({
       const bob = animTick % 2 === 1 ? -2 : 0;
       const eqLeftH = animTick % 2 === 0 ? 11 : 17;
       const eqRightH = animTick % 2 === 0 ? 17 : 10;
+      if (eyeStyle === 'visor') {
+        return (
+          <g style={{ filter: 'drop-shadow(0 0 3px rgba(57, 255, 136, 0.45))' }}>
+            <g style={gazeTransformStyle}>
+              <g transform={`translate(0, ${bob})`}>
+                <rect x={7} y={7} width={70} height={22} rx={6} fill="#171715" stroke="#39FF88" strokeWidth={1.8} />
+                <rect x={41} y={11} width={2} height={14} fill="#263329" />
+                {blinkPhase === 2 ? (
+                  <rect x={13} y={17} width={58} height={2.2} rx={1} fill="#39FF88" opacity={0.85} />
+                ) : blinkPhase === 1 ? (
+                  <>
+                    <rect x={13} y={15.5} width={22} height={5} rx={1.5} fill="#39FF88" />
+                    <rect x={49} y={15.5} width={22} height={5} rx={1.5} fill="#39FF88" />
+                  </>
+                ) : (
+                  <>
+                    <rect x={13} y={13} width={22} height={10} rx={2} fill="#39FF88" />
+                    <rect x={49} y={13} width={22} height={10} rx={2} fill="#39FF88" />
+                    <rect x={15} y={15} width={18} height={2} rx={1} fill="#FFFFFF" opacity={0.85} />
+                    <rect x={51} y={15} width={18} height={2} rx={1} fill="#FFFFFF" opacity={0.85} />
+                  </>
+                )}
+              </g>
+            </g>
+            <rect x={2} y={28 - eqLeftH} width={3} height={eqLeftH} rx={1.5} fill="#39FF88" opacity={0.85} />
+            <rect x={79} y={28 - eqRightH} width={3} height={eqRightH} rx={1.5} fill="#39FF88" opacity={0.85} />
+          </g>
+        );
+      }
       return (
         <g style={{ filter: 'drop-shadow(0 0 2.5px rgba(57, 255, 136, 0.4))' }}>
           <g style={gazeTransformStyle}>
@@ -751,6 +806,12 @@ export function GestryEyes({
                   <circle cx={53.5} cy={13.5} r={1.6} fill="#FFFFFF" opacity={0.9} />
                 </>
               )}
+              {eyeStyle === 'pill' && (
+                <>
+                  <rect x={6} y={25} width={6.5} height={3} rx={1.5} fill="#FF8FA3" opacity={0.72} />
+                  <rect x={71.5} y={25} width={6.5} height={3} rx={1.5} fill="#FF8FA3" opacity={0.72} />
+                </>
+              )}
             </g>
           </g>
           {/* Slim side equalizer accents */}
@@ -764,18 +825,33 @@ export function GestryEyes({
     if (eyeStyle === 'pill') {
       return (
         <g style={gazeTransformStyle}>
-          {renderSolidBlock(16, 6, 18, 24, 9, '#F5F2EB', { glint: true })}
-          {renderSolidBlock(50, 6, 18, 24, 9, '#F5F2EB', { glint: true })}
+          {renderSolidBlock(14, 4, 22, 28, 11, '#FFF4DF', { glint: true, doubleGlint: true })}
+          {renderSolidBlock(48, 4, 22, 28, 11, '#FFF4DF', { glint: true, doubleGlint: true })}
+          <rect x={5} y={25} width={7} height={3.5} rx={1.75} fill="#FF8FA3" opacity={0.72} />
+          <rect x={72} y={25} width={7} height={3.5} rx={1.75} fill="#FF8FA3" opacity={0.72} />
         </g>
       );
     }
     if (eyeStyle === 'visor') {
       return (
-        <g style={gazeTransformStyle}>
-          <rect x={11} y={12} width={27} height={12} rx={3} fill="#F5F2EB" />
-          <rect x={46} y={12} width={27} height={12} rx={3} fill="#F5F2EB" />
-          <rect x={14} y={14.5} width={21} height={2.5} rx={1} fill="var(--accent)" opacity={0.85} />
-          <rect x={49} y={14.5} width={21} height={2.5} rx={1} fill="var(--accent)" opacity={0.85} />
+        <g style={{ ...gazeTransformStyle, filter: 'drop-shadow(0 0 3px rgba(var(--accent-rgb), 0.55))' }}>
+          <rect x={5} y={7} width={74} height={22} rx={6} fill="#171715" stroke="#66635A" strokeWidth={2} />
+          <rect x={41} y={11} width={2} height={14} fill="#2E2D28" />
+          {blinkPhase === 2 ? (
+            <rect x={12} y={17} width={60} height={2.2} rx={1} fill="var(--accent)" opacity={0.8} />
+          ) : blinkPhase === 1 ? (
+            <>
+              <rect x={12} y={15.5} width={24} height={5} rx={1.5} fill="var(--accent)" />
+              <rect x={48} y={15.5} width={24} height={5} rx={1.5} fill="var(--accent)" />
+            </>
+          ) : (
+            <>
+              <rect x={12} y={13} width={24} height={10} rx={2} fill="var(--accent)" />
+              <rect x={48} y={13} width={24} height={10} rx={2} fill="var(--accent)" />
+              <rect x={14} y={15} width={20} height={2} rx={1} fill="#FFFFFF" opacity={0.85} />
+              <rect x={50} y={15} width={20} height={2} rx={1} fill="#FFFFFF" opacity={0.85} />
+            </>
+          )}
         </g>
       );
     }

@@ -3,9 +3,11 @@ import { AiAssistantView } from './components/AiAssistantView';
 import { DailyHome } from './components/DailyHome';
 import { DynamicIsland } from './components/DynamicIsland';
 import { GesturesView } from './components/GesturesView';
+import { HistoryView } from './components/HistoryView';
 import {
   CameraIcon,
   CameraOffIcon,
+  ClockIcon,
   GestryLogoMark,
   GridIcon,
   HandWaveIcon,
@@ -2408,6 +2410,7 @@ export default function App() {
                       { id: 'home', label: 'Ringkasan', Icon: GridIcon },
                       { id: 'routines', label: 'Mode Aktivitas', Icon: LayersIcon },
                       { id: 'tools', label: 'Tools Harian', Icon: WrenchIcon },
+                      { id: 'history', label: 'Riwayat', Icon: ClockIcon },
                     ],
                   },
                   {
@@ -2424,7 +2427,7 @@ export default function App() {
                   <p className="hidden md:block px-3 pb-0.5 font-mono-num text-[10px] font-bold tracking-wider text-[#6D695F]">
                     {group}
                   </p>
-                  <div className="grid grid-cols-3 md:grid-cols-1 gap-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-1 gap-1">
                     {items.map(({ id, label, Icon }) => {
                       const active = activeView === id;
                       return (
@@ -2632,6 +2635,16 @@ export default function App() {
               />
             )}
 
+            {activeView === 'history' && (
+              <HistoryView
+                todayLog={todayLog}
+                onResetLogs={() => {
+                  clearAllLogs();
+                  setTodayLog(createEmptyDailyLog());
+                }}
+              />
+            )}
+
             {activeView === 'gestures' && (
               <GesturesView
                 bindings={settings.gestureBindings}
@@ -2674,16 +2687,11 @@ export default function App() {
             {activeView === 'settings' && (
               <SettingsView
                 settings={settings}
-                todayLog={todayLog}
                 previewMood={previewMood}
                 monitors={monitors}
                 updateInfo={updateInfo}
                 checkingUpdate={checkingUpdate}
                 onUpdateSettings={updateSettings}
-                onResetLogs={() => {
-                  clearAllLogs();
-                  setTodayLog(createEmptyDailyLog());
-                }}
                 onSimulatePeek={handleSimulatePeek}
                 onPreviewMood={setPreviewMood}
                 onTriggerIslandEvent={pushIslandEvent}
