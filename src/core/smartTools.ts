@@ -353,19 +353,40 @@ export function evaluateMathPrompt(input: string): SmartToolMatch | null {
 
 export function extractWeatherCity(input: string): string | null {
   const clean = input.trim();
-  if (!/\b(?:cuaca|weather|suhu|prakiraan|hujan)\b/i.test(clean)) {
+  const hasExplicitWeatherKeyword = /\b(?:cuaca|weather|suhu|temperatur|prakiraan)\b/i.test(clean);
+  const hasRainForecastQuestion =
+    /\b(?:apakah|apa|bakal|akan|peluang|kemungkinan|ramalan)\b.*\bhujan\b|\bhujan\b.*\b(?:gak|nggak|tidak|kah|besok|nanti)\b|\bhujan\s*\?/i.test(
+      clean
+    );
+
+  if (!hasExplicitWeatherKeyword && !hasRainForecastQuestion) {
     return null;
   }
+
   const stripped = clean
     .replace(
-      /\b(?:cek|lihat|tolong|bagaimana|gimana|apa|apakah|info|prakiraan|cuaca|weather|suhu|udara|hujan|di|kota|daerah|hari ini|besok|sekarang|saat ini|dong|ya|kah)\b/gi,
+      /\b(?:cek|lihat|tolong|bagaimana|gimana|apa|apakah|bakal|akan|peluang|kemungkinan|ramalan|info|prakiraan|cuaca|weather|suhu|temperatur|udara|hujan|di|kota|daerah|hari ini|besok|nanti|sekarang|saat ini|dong|ya|kah|gak|nggak|tidak)\b/gi,
       ' '
     )
     .replace(/[?!.,]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 
-  return stripped || 'Jakarta';
+  if (!stripped) {
+    return hasExplicitWeatherKeyword ? 'Jakarta' : null;
+  }
+
+  const words = stripped.split(/\s+/).filter(Boolean);
+  if (
+    words.length > 3 ||
+    /\b(?:wow|wah|waduh|memang|emg|disini|sini|sana|aku|saya|gue|gw|kamu|lu|lagi|sedang|tadi|banget|bgt|nih|sih|kok|deh|yaudah|kayaknya|enak|dingin|panas)\b/i.test(
+      stripped
+    )
+  ) {
+    return null;
+  }
+
+  return stripped;
 }
 
 function wmoWeatherLabel(code: number): string {
