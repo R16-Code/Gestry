@@ -100,12 +100,14 @@ import {
   listMonitors,
   listenColorHover,
   listenDashboardVisibility,
+  listenGlobalShortcut,
   listenIslandAction,
   listenIslandReady,
   listenIslandVisibility,
   openExternalTarget,
   pickScreenColor,
   scrollWindowsOS,
+  setGlobalShortcuts,
   setKeepAwake,
   setWindowsVolume,
   toggleIslandWindow,
@@ -520,6 +522,37 @@ export default function App() {
     },
     [inTauri]
   );
+
+  const handleReadClipboardForAi = useCallback(async (): Promise<string | null> => {
+    if (inTauri) {
+      const update = await getClipboardUpdate(0);
+      if (update?.text?.trim()) return update.text.trim();
+    }
+    try {
+      const txt = await navigator.clipboard?.readText();
+      return txt?.trim() || null;
+    } catch {
+      return null;
+    }
+  }, [inTauri]);
+
+  const handleCaptureOcrForAi = useCallback(async (): Promise<string | null> => {
+    if (!inTauri || ocrBusyRef.current) return null;
+    ocrBusyRef.current = true;
+    pushIslandEvent('PILIH AREA OCR UNTUK AI...', 'volt', 2200);
+    try {
+      const text = await ocrScreenRegion(settingsRef.current.islandMonitorIndex);
+      if (!text || !text.trim()) {
+        pushIslandEvent(text === null ? 'OCR DIBATALKAN' : 'TIDAK ADA TEKS TERBACA', 'warn', 2000);
+        return null;
+      }
+      if (settingsRef.current.soundEnabled) playGestureChime();
+      pushIslandEvent('TEKS OCR DILAMPIRKAN KE AI', 'good', 2400);
+      return text.trim();
+    } finally {
+      ocrBusyRef.current = false;
+    }
+  }, [inTauri, pushIslandEvent]);
 
   const handleCaptureScreenshot = useCallback(async () => {
     if (!inTauri) {
@@ -2110,6 +2143,36 @@ export default function App() {
     emitIslandState(next);
   });
 
+  // Sync global hotkeys to Rust backend
+  useEffect(() => {
+    if (!inTauri) return;
+    setGlobalShortcuts(settings.globalShortcuts);
+  }, [inTauri, settings.globalShortcuts]);
+
+  // Listen to global shortcuts handled in main window (Capture Area & OCR)
+  const shortcutHandlersRef = useRef<{
+    onCaptureRegion: () => void;
+    onRunOcr: () => void;
+  } | null>(null);
+  shortcutHandlersRef.current = {
+    onCaptureRegion: handleCaptureRegion,
+    onRunOcr: handleRunOcr,
+  };
+
+  useEffect(() => {
+    if (!inTauri) return;
+    let unlisten: (() => void) | undefined;
+    listenGlobalShortcut((action) => {
+      if (action === 'capture_region') shortcutHandlersRef.current?.onCaptureRegion();
+      else if (action === 'ocr_region') shortcutHandlersRef.current?.onRunOcr();
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      unlisten?.();
+    };
+  }, [inTauri]);
+
   useEffect(() => {
     if (!inTauri) return;
     let unlistenReady: (() => void) | undefined;
@@ -2681,6 +2744,8 @@ export default function App() {
                 onRunAiPrompt={handleRunAiPrompt}
                 onClearAiChat={handleClearAiChat}
                 onUpdateAiConfig={handleUpdateAiConfig}
+                onReadClipboardText={handleReadClipboardForAi}
+                onCaptureOcrText={inTauri ? handleCaptureOcrForAi : undefined}
               />
             )}
 

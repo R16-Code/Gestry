@@ -5,6 +5,7 @@ import type {
   AiCommandStep,
   AiConfig,
   AiProviderId,
+  AiToneId,
   AiToolName,
 } from './types';
 
@@ -67,7 +68,7 @@ Tools yang diizinkan:
 - "media_control": "play" | "pause" | "toggle" | "next" | "prev" | "volume_up" | "volume_down".
 - "set_timer": Timer fokus ("numberValue": menit, atau "value": "stop").
 - "toggle_peek_guard": "on" | "off" | "toggle".
-- "launch_app": Buka app Windows (WhatsApp, Antigravity, Chrome, Word, Discord, VS Code, Excel, Edge, Figma, Notion, OBS, Telegram, Terminal, Notepad, Kalkulator).
+- "launch_app": Buka app atau utilitas sistem Windows (Task Manager, Settings, Control Panel, Paint, CMD, PowerShell, Snipping Tool, Device Manager, WhatsApp, Antigravity, Chrome, Word, Discord, VS Code, Excel, Edge, Figma, Notion, OBS, Telegram, Terminal, Notepad, Kalkulator, atau app terpasang apa pun di Windows).
 - "run_routine": Jalankan Mode Aktivitas ("value": nama mode).
 - "save_shelf": Simpan catatan/link ke Drop Shelf ("value": isi).
 - "scroll_page": "down" | "up".
@@ -285,6 +286,14 @@ export function parseOfflineCommand(
       [/\bterminal\b/i, 'Terminal'],
       [/\bnotepad\b/i, 'Notepad'],
       [/\bkalkulator\b/i, 'Kalkulator'],
+      [/\b(?:task\s*manager|taskmgr|pengelola tugas)\b/i, 'Task Manager'],
+      [/\b(?:windows settings|pengaturan windows)\b/i, 'Windows Settings'],
+      [/\b(?:control panel|panel kontrol)\b/i, 'Control Panel'],
+      [/\bpaint\b/i, 'Paint'],
+      [/\b(?:snipping tool|alat pemotong)\b/i, 'Snipping Tool'],
+      [/\b(?:cmd|command prompt)\b/i, 'Command Prompt'],
+      [/\bpowershell\b/i, 'PowerShell'],
+      [/\b(?:device manager|manajer perangkat)\b/i, 'Device Manager'],
     ];
 
     const seenApps = new Set<string>();
@@ -406,9 +415,25 @@ export async function fetchGeminiModels(apiKey: string): Promise<string[]> {
   return unique;
 }
 
-function buildSystemPrompt(routineNames: string[]): string {
+function toneInstruction(tone: AiToneId): string {
+  if (tone === 'concise') {
+    return 'Gaya bicara: SANGAT RINGKAS (maksimal 1-2 kalimat padat, langsung ke inti tanpa basa-basi).';
+  }
+  if (tone === 'professional') {
+    return 'Gaya bicara: PROFESIONAL (sopan, rapi, jelas, dan terstruktur untuk pekerjaan/akademik).';
+  }
+  return 'Gaya bicara: SANTAI & HANGAT (akrab, ramah seperti teman kerja, tidak kaku).';
+}
+
+function toneTemperature(tone: AiToneId): number {
+  if (tone === 'concise') return 0.4;
+  if (tone === 'professional') return 0.45;
+  return 0.65;
+}
+
+function buildSystemPrompt(routineNames: string[], tone: AiToneId = 'casual'): string {
   const listText = routineNames.length > 0 ? routineNames.join(', ') : 'Mode Kerja';
-  return `${SYSTEM_PROMPT}\n\nDaftar Mode Aktivitas kustom pengguna saat ini: ${listText}.`;
+  return `${SYSTEM_PROMPT}\n${toneInstruction(tone)}\nMode Aktivitas pengguna: ${listText}.`;
 }
 
 async function callSingleGeminiModel(
@@ -416,7 +441,8 @@ async function callSingleGeminiModel(
   modelId: string,
   userPrompt: string,
   systemPrompt: string,
-  history: AiChatMessage[] = []
+  history: AiChatMessage[] = [],
+  temperature = 0.65
 ): Promise<{ ok: true; text: string } | { ok: false; status: number; errorText: string }> {
   const cleanModel = stripModelsPrefix(modelId);
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
@@ -440,8 +466,8 @@ async function callSingleGeminiModel(
         systemInstruction: { parts: [{ text: systemPrompt }] },
         contents,
         generationConfig: useJsonMime
-          ? { temperature: 0.6, responseMimeType: 'application/json' }
-          : { temperature: 0.6 },
+          ? { temperature, responseMimeType: 'application/json' }
+          : { temperature },
       }),
     });
 
@@ -479,10 +505,19 @@ async function callProviderJson(
 ): Promise<{ text: string; resolvedModel?: string }> {
   const apiKey = config.apiKey.trim();
   const model = stripModelsPrefix(config.model.trim() || AI_PROVIDERS[config.provider].defaultModel);
-  const systemPrompt = buildSystemPrompt(routineNames);
+  const tone: AiToneId = config.tone ?? 'casual';
+  const temp = toneTemperature(tone);
+  const systemPrompt = buildSystemPrompt(routineNames, tone);
 
   if (config.provider === 'gemini') {
-    const primary = await callSingleGeminiModel(apiKey, model, userPrompt, systemPrompt, history);
+    const primary = await callSingleGeminiModel(
+      apiKey,
+      model,
+      userPrompt,
+      systemPrompt,
+      history,
+      temp
+    );
     if (primary.ok) {
       return { text: primary.text };
     }
@@ -502,7 +537,8 @@ async function callProviderJson(
         candidate,
         userPrompt,
         systemPrompt,
-        history
+        history,
+        temp
       );
       if (attempt.ok) {
         return {
@@ -540,7 +576,7 @@ async function callProviderJson(
     },
     body: JSON.stringify({
       model,
-      temperature: 0.6,
+      temperature: temp,
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: systemPrompt },

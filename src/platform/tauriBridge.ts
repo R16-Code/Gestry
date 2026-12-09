@@ -8,6 +8,7 @@ import type {
   EyeStyleId,
   GestureEvent,
   GestureHoldPreview,
+  GlobalShortcutsConfig,
   HoverSensitivity,
   IslandEvent,
   IslandPosition,
@@ -570,6 +571,27 @@ export async function captureRegionToShelf(
   } catch {
     return null;
   }
+}
+
+export type GlobalShortcutAction = 'capture_region' | 'ocr_region' | 'quick_ai';
+
+export async function setGlobalShortcuts(shortcuts: GlobalShortcutsConfig): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    await invoke<void>('set_global_shortcuts', { shortcuts });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function listenGlobalShortcut(
+  handler: (action: GlobalShortcutAction) => void
+): Promise<UnlistenFn> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<GlobalShortcutAction>('gestry://global-shortcut', (evt) => {
+    if (evt.payload) handler(evt.payload);
+  });
 }
 
 export async function ocrScreenRegion(monitorIndex?: number | null): Promise<string | null> {

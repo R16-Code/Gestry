@@ -15,8 +15,9 @@ use win_media::{
     control_media_sync, get_keep_awake_sync, get_media_session_sync, get_system_pulse_sync,
     get_system_volume_sync, pick_screen_color_sync, read_clipboard_if_changed_sync,
     recognize_image_ocr_sync, scroll_os_sync, set_keep_awake_sync, set_system_volume_sync,
-    start_global_hotkey_listener, toggle_system_mute_sync, write_clipboard_text_sync,
-    ClipboardUpdate, WindowsMediaInfo, WindowsSystemPulse,
+    start_global_hotkey_listener, toggle_system_mute_sync, update_global_hotkeys_sync,
+    write_clipboard_text_sync, ClipboardUpdate, GlobalShortcutsSpec, WindowsMediaInfo,
+    WindowsSystemPulse,
 };
 
 const DASHBOARD_DEFAULT_W: f64 = 960.0;
@@ -668,6 +669,21 @@ fn open_appsfolder_id(app: &AppHandle, app_id: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn open_shell_target(app: &AppHandle, target: &str) -> Result<(), String> {
+    if app.opener().open_path(target, None::<&str>).is_ok() {
+        return Ok(());
+    }
+    let mut cmd = std::process::Command::new("explorer.exe");
+    cmd.arg(target);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    cmd.spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 fn resolve_and_open_target_with_catalog(
     app: &AppHandle,
     raw: &str,
@@ -729,6 +745,75 @@ fn resolve_and_open_target_with_catalog(
     if lower == "explorer" || lower == "file explorer" {
         spawn_detached_command("explorer.exe")?;
         return Ok("File Explorer".to_string());
+    }
+    if lower == "task manager" || lower == "taskmgr" || lower == "pengelola tugas" {
+        open_shell_target(app, "taskmgr.exe")?;
+        return Ok("Task Manager".to_string());
+    }
+    if lower == "settings"
+        || lower == "windows settings"
+        || lower == "pengaturan windows"
+        || lower == "setting"
+    {
+        app.opener()
+            .open_url("ms-settings:", None::<&str>)
+            .map_err(|e| e.to_string())?;
+        return Ok("Windows Settings".to_string());
+    }
+    if lower == "bluetooth settings" || lower == "pengaturan bluetooth" {
+        app.opener()
+            .open_url("ms-settings:bluetooth", None::<&str>)
+            .map_err(|e| e.to_string())?;
+        return Ok("Bluetooth Settings".to_string());
+    }
+    if lower == "wifi settings" || lower == "wi-fi settings" || lower == "pengaturan wifi" {
+        app.opener()
+            .open_url("ms-settings:network-wifi", None::<&str>)
+            .map_err(|e| e.to_string())?;
+        return Ok("Wi-Fi Settings".to_string());
+    }
+    if lower == "sound settings" || lower == "pengaturan suara" || lower == "pengaturan audio" {
+        app.opener()
+            .open_url("ms-settings:sound", None::<&str>)
+            .map_err(|e| e.to_string())?;
+        return Ok("Sound Settings".to_string());
+    }
+    if lower == "display settings" || lower == "pengaturan layar" {
+        app.opener()
+            .open_url("ms-settings:display", None::<&str>)
+            .map_err(|e| e.to_string())?;
+        return Ok("Display Settings".to_string());
+    }
+    if lower == "control panel" || lower == "panel kontrol" || lower == "control" {
+        open_shell_target(app, "control.exe")?;
+        return Ok("Control Panel".to_string());
+    }
+    if lower == "paint" || lower == "mspaint" {
+        open_shell_target(app, "mspaint.exe")?;
+        return Ok("Paint".to_string());
+    }
+    if lower == "snipping tool" || lower == "alat pemotong" || lower == "screenshot tool" {
+        if app.opener().open_url("ms-screenclip:", None::<&str>).is_ok() {
+            return Ok("Snipping Tool".to_string());
+        }
+        open_shell_target(app, "SnippingTool.exe")?;
+        return Ok("Snipping Tool".to_string());
+    }
+    if lower == "cmd" || lower == "command prompt" {
+        open_shell_target(app, "cmd.exe")?;
+        return Ok("Command Prompt".to_string());
+    }
+    if lower == "powershell" {
+        open_shell_target(app, "powershell.exe")?;
+        return Ok("PowerShell".to_string());
+    }
+    if lower == "device manager" || lower == "manajer perangkat" || lower == "devmgmt" {
+        open_shell_target(app, "devmgmt.msc")?;
+        return Ok("Device Manager".to_string());
+    }
+    if lower == "resource monitor" || lower == "resmon" {
+        open_shell_target(app, "resmon.exe")?;
+        return Ok("Resource Monitor".to_string());
     }
 
     let query = match lower.as_str() {
@@ -1332,6 +1417,12 @@ async fn ocr_screen_region(
 }
 
 #[tauri::command]
+fn set_global_shortcuts(shortcuts: GlobalShortcutsSpec) -> Result<(), String> {
+    update_global_hotkeys_sync(shortcuts);
+    Ok(())
+}
+
+#[tauri::command]
 fn toggle_island(app: AppHandle) -> Result<bool, String> {
     if let Some(island) = app.get_webview_window("island") {
         let visible = island.is_visible().unwrap_or(true);
@@ -1375,8 +1466,32 @@ pub fn run() {
             }
 
             let hotkey_app = app.handle().clone();
-            start_global_hotkey_listener(move || {
-                let _ = toggle_island(hotkey_app.clone());
+            start_global_hotkey_listener(move |action| match action {
+                "toggle_island" => {
+                    let _ = toggle_island(hotkey_app.clone());
+                }
+                "capture_region" | "ocr_region" => {
+                    let _ = hotkey_app.emit("gestry://global-shortcut", action);
+                }
+                "quick_ai" => {
+                    if let Some(island) = hotkey_app.get_webview_window("island") {
+                        let layout = hotkey_app
+                            .try_state::<IslandLayoutState>()
+                            .and_then(|s| s.0.lock().ok().map(|g| g.clone()))
+                            .unwrap_or_else(|| IslandLayout {
+                                mode: "expanded".to_string(),
+                                position: "top_center".to_string(),
+                                monitor_index: None,
+                            });
+                        position_island(&island, "expanded", &layout.position, layout.monitor_index);
+                        let _ = island.show();
+                        let _ = island.set_always_on_top(true);
+                        let _ = island.set_focus();
+                        let _ = hotkey_app.emit("gestry://island-visibility", true);
+                    }
+                    let _ = hotkey_app.emit("gestry://global-shortcut", "quick_ai");
+                }
+                _ => {}
             });
 
             let show_item =
@@ -1384,7 +1499,7 @@ pub fn run() {
             let toggle_island_item = MenuItem::with_id(
                 app,
                 "toggle_island",
-                "Tampilkan / Sembunyikan Island (Alt+G)",
+                "Tampilkan / Sembunyikan Island",
                 true,
                 None::<&str>,
             )?;
@@ -1466,6 +1581,7 @@ pub fn run() {
             show_dashboard,
             hide_dashboard,
             toggle_island,
+            set_global_shortcuts,
             get_windows_autostart,
             set_windows_autostart,
             get_keep_awake,

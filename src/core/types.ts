@@ -19,6 +19,15 @@ export type EyeStyleId = 'neo' | 'pill' | 'visor';
 
 export type HoverSensitivity = 'fast' | 'normal' | 'relaxed';
 
+export type AiToneId = 'casual' | 'concise' | 'professional';
+
+export interface GlobalShortcutsConfig {
+  toggleIsland: string;
+  captureRegion: string;
+  ocrRegion: string;
+  quickAi: string;
+}
+
 export interface MonitorInfo {
   index: number;
   name: string;
@@ -90,6 +99,7 @@ export interface AiConfig {
   provider: AiProviderId;
   apiKey: string;
   model: string;
+  tone?: AiToneId;
 }
 
 export type AiToolName =
@@ -211,6 +221,7 @@ export interface UserSettings {
   accentTheme: AccentThemeId;
   eyeStyle: EyeStyleId;
   hoverSensitivity: HoverSensitivity;
+  globalShortcuts: GlobalShortcutsConfig;
   eyeBreakEnabled: boolean;
   eyeBreakIntervalMinutes: number;
   eyeBreakDurationSeconds: number;

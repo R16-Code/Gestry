@@ -6,7 +6,7 @@
 
 **Dynamic Island Always-On-Top, Kontrol Gestur Udara & Asisten Aktivitas Harian untuk Windows**
 
-[![Version](https://img.shields.io/badge/version-0.3.0--beta-D4FF00?style=flat-square&labelColor=141412)](https://github.com/R16-Code/Gestry/releases/latest)
+[![Version](https://img.shields.io/badge/version-0.4.0--beta-D4FF00?style=flat-square&labelColor=141412)](https://github.com/R16-Code/Gestry/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4?style=flat-square&labelColor=141412)](https://github.com/R16-Code/Gestry/releases/latest)
 [![Stack](https://img.shields.io/badge/built%20with-Tauri%20v2%20%2B%20React%2019%20%2B%20Rust-39FF88?style=flat-square&labelColor=141412)](#tech-stack)
 [![Privacy](https://img.shields.io/badge/camera-100%25%20local%20offline-FFB800?style=flat-square&labelColor=141412)](#privasi--keamanan)
@@ -18,7 +18,7 @@
 
 ---
 
-**Gestry** adalah aplikasi pendamping desktop ringan (`2.41 MB`) bergaya **Dark Neo-Brutalist** yang menghadirkan **Dynamic Island 5-tab adaptif** di layar Windows Anda. Kontrol media dari tangan tanpa menyentuh keyboard, pantau RAM/CPU & atur volume dari notch, buka paket aplikasi kerja dalam satu klik, ngobrol dengan Asisten AI dua-mode, gunakan 5 utilitas harian instan termasuk Riwayat Clipboard & Quick Capture, lindungi privasi layar saat ada yang mengintip, dan simpan file penting lewat drag-and-drop—dengan seluruh pemrosesan kamera **100% lokal di perangkat**.
+**Gestry** adalah aplikasi pendamping desktop ringan (`2.44 MB`) bergaya **Dark Neo-Brutalist** yang menghadirkan **Dynamic Island 5-tab adaptif** di layar Windows Anda. Kontrol media dari tangan tanpa menyentuh keyboard, pantau RAM/CPU & kecepatan jaringan `↓/↑`, pilih **Capture Area & Windows Native OCR** lewat Global Shortcut kustom, nyalakan pengingat istirahat mata 20-20-20 & minum air, buka aplikasi atau utilitas Windows lewat Asisten AI (*Tanya Clipboard/OCR* + pilihan gaya bicara), serta simpan file lewat drag-and-drop—dengan pemrosesan kamera & OCR **100% lokal di perangkat**.
 
 ---
 
@@ -38,13 +38,13 @@
 
 | Fitur | Ringkasan Kemampuan |
 | :--- | :--- |
-| **Dynamic Island 2.0 (Living Standby)** | Kapsul *always-on-top* yang tetap hidup saat standby dengan **mata mini interaktif (kedip, lirik, *micro-personality* spontan)**, jam *real-time*, status baterai/`AWAKE`, hover-expand **Album Art + judul lengkap + kontrol cepat**, **auto-collapse** saat klik di luar jendela, **sensitivitas hover** (`Cepat`/`Normal`/`Santai`), **8 ekspresi mata adaptif OS**, mode **Auto-Peek Slim**, pilihan **Multi-Monitor**, **5 Tema Aksen Warna**, tombol/shortcut `Alt + G`, dan **5 tab** (**Utama**, **Timer**, **AI**, **Shelf**, **Tools**). |
-| **Mode Aktivitas (Multi-App)** | Buat preset kerja (misalnya *Mode Kerja*, *Mode Kuliah*) untuk meluncurkan banyak aplikasi Windows sekaligus via `shell:AppsFolder`, opsional Timer Fokus & Peek Guard, pin ke **Ringkasan**, serta dapat dipasang langsung ke **gestur tangan 1–4 jari**. |
-| **Kontrol Gestur Udara** | Ditenagai **MediaPipe** lokal: jepit ibu jari-telunjuk lalu naik-turunkan tangan untuk mengatur volume speaker Windows (*Core Audio*), plus pemetaan bebas telapak terbuka, geser kiri/kanan, dan pose `1–4` jari. Saat *Kontrol Gestur* dimatikan, **Volume Jepit ikut terkunci**—hanya gestur pembangun (`Nyalakan / Matikan Gestur`) yang tetap aktif. |
-| **Monitor 2×2, SMTC & Update Checker** | **Grid monitor sistem 2×2** di tab Utama (Daya + `AWAKE`, **RAM & CPU** *real-time*, Audio Mute + **scroll/klik bar volume**, dan **Wi-Fi** penuh), Album Art **Spotify/Chrome/YouTube/Netflix/VLC**, **TWS Bluetooth**, **Single-Instance**, **Onboarding 3 langkah**, **Auto-Start Windows**, dan **GitHub Release Update Checker**. |
-| **Timer, Pengingat & Watchdog** | Hitung mundur Timer Fokus kustom (`1–180` menit) dan **Pengingat Jam harian** (`HH:MM`) dalam 1 panel terpadu, **Focus Watchdog** anti-distraksi, serta **Peek Guard** yang menutup layar otomatis saat webcam mendeteksi wajah kedua. |
-| **Drop Shelf 2.0 & 5 Tools Harian** | Tarik file, foto (dengan pratinjau thumbnail), folder, atau tautan ke kapsul + **Quick Capture** screenshot langsung masuk Shelf & otomatis siap `Ctrl+V`. Plus **5 Tools Harian**: *Catatan Kilat & Checklist*, **Win32 Clipboard History** (pin, cari, jeda privasi), *Quick Snippets*, *Native Win32 Screen Color Picker*, dan *Keep Awake*. |
-| **Asisten AI Interaktif** | Chat multi-turn mendukung **Google Gemini** (deteksi model *live* + *auto-fallback*), **Groq**, **OpenRouter**, dan **OpenAI** (BYOK lokal), lengkap dengan **kalkulator persentase/diskon & konverter satuan presisi** (offline), **cuaca real-time Open-Meteo**, pencarian Google, dan peluncur aplikasi Windows. |
+| **Dynamic Island 2.0 (Living Standby)** | Kapsul *always-on-top* dengan **3 Gaya Mata (`Neo Block`, `Soft Pill`, `Cyber Visor`)**, quick actions saat hover (Kamera, Capture, AI), **Global Shortcut Kustom** (`Alt+G`, `Alt+Shift+S`, `Alt+Shift+O`, `Alt+Space`), auto-collapse, Multi-Monitor, 5 Tema Aksen, dan **5 tab** (**Utama**, **Timer**, **AI**, **Shelf**, **Tools**). |
+| **Mode Aktivitas & Utilitas Sistem** | Buat preset kerja untuk meluncurkan banyak aplikasi Windows sekaligus via `shell:AppsFolder` atau buka cepat utilitas Windows (**Task Manager**, **Settings**, **Control Panel**, **CMD**, dll.) dan kelola lewat tab **Riwayat** serta **Backup/Restore `.json`**. |
+| **Kontrol Gestur Udara** | Ditenagai **MediaPipe** lokal: jepit ibu jari-telunjuk lalu naik-turunkan tangan untuk mengatur volume speaker Windows (*Core Audio*), plus pemetaan bebas telapak terbuka, geser kiri/kanan, dan pose `1–4` jari. |
+| **Monitor 2×2, Net Speed & Update Checker** | **Grid monitor sistem 2×2** (Daya + `AWAKE`, **RAM & CPU**, Audio Mute + **scroll/klik bar volume**, serta **Wi-Fi + Network Speed `↓/↑`**), Album Art SMTC, Auto-Start Windows, dan **GitHub Release Update Checker**. |
+| **Timer, 20-20-20, Minum & Watchdog** | Hitung mundur Timer Fokus, **Pengingat Istirahat Mata (20-20-20 custom)**, **Pengingat Minum Air custom**, **Pengingat Jam harian**, Focus Watchdog anti-distraksi, serta **Peek Guard** anti-intip. |
+| **Drop Shelf 2.0, Capture Area & OCR** | Tarik file/foto/folder ke kapsul, tangkap **Screenshot Penuh** maupun **Capture Area** interaktif ke Shelf + `Ctrl+V`, serta **Windows Native OCR** offline (`Windows.Media.Ocr`) + 5 Tools Harian. |
+| **Asisten AI & Tanya Clipboard/OCR** | Chat interaktif (**Gemini**, **Groq**, **OpenRouter**, **OpenAI**, atau offline) dengan tombol **Sisipkan Clipboard / OCR 1 Klik**, 3 pilihan **Gaya Bicara** (*Santai / Ringkas / Profesional*), kalkulator presisi, cuaca, dan kontrol app/utilitas Windows. |
 
 > [!IMPORTANT]
 > **Disclaimer Asisten AI & Spotify:** Untuk perintah Spotify, Gestry membuka aplikasi Spotify desktop atau mencari kueri lalu menekan sinyal Putar/Jeda OS—bukan memilih lagu spesifik di dalam UI Spotify via API akun berbayar. Untuk perintah multi-aplikasi, gunakan **Mode Aktivitas** atau nama aplikasi yang terpasang di Windows.
@@ -55,14 +55,14 @@
 
 ### Rilis Biner (Windows 10 / 11 64-bit)
 
-1. Unduh installer terbaru **`Gestry_0.3.0_x64-setup.exe`** (`2.41 MB`) dari halaman [**GitHub Releases**](https://github.com/R16-Code/Gestry/releases/latest) atau [**Website Gestry**](https://gestry.vercel.app/#unduh).
+1. Unduh installer terbaru **`Gestry_0.4.0_x64-setup.exe`** (`2.44 MB`) dari halaman [**GitHub Releases**](https://github.com/R16-Code/Gestry/releases/latest) atau [**Website Gestry**](https://gestry.vercel.app/#unduh).
 2. Jalankan installer dan ikuti panduan hingga selesai. Saat pertama kali dibuka, Gestry menyediakan **panduan cepat 3 langkah** untuk memilih posisi Dynamic Island dan preferensi awal.
-3. Tekan `Alt + G` kapan saja untuk menyembunyikan atau memunculkan Dynamic Island, dan Gestry akan tetap siap di **System Tray**.
+3. Gunakan shortcut global kapan saja (`Alt + G` Island, `Alt + Shift + S` Capture Area, `Alt + Shift + O` OCR Layar, `Alt + Space` Quick AI — dapat dikustomisasi di Pengaturan), dan Gestry tetap siaga di **System Tray**.
 
 <details>
 <summary>Catatan Windows Defender SmartScreen</summary>
 
-Karena rilis open-source `v0.3.0` saat ini belum menggunakan sertifikat *Code Signing* berbayar, Windows dapat menampilkan dialog *"Windows protected your PC"* pada peluncuran pertama. Klik **More info** lalu pilih **Run anyway** untuk melanjutkan, atau *build* langsung dari kode sumber menggunakan langkah di bawah.
+Karena rilis open-source `v0.4.0` saat ini belum menggunakan sertifikat *Code Signing* berbayar, Windows dapat menampilkan dialog *"Windows protected your PC"* pada peluncuran pertama. Klik **More info** lalu pilih **Run anyway** untuk melanjutkan, atau *build* langsung dari kode sumber menggunakan langkah di bawah.
 
 </details>
 
@@ -78,7 +78,7 @@ Karena rilis open-source `v0.3.0` saat ini belum menggunakan sertifikat *Code Si
 
 ## Tech Stack
 
-- **Desktop Shell & Backend:** [Tauri v2](https://v2.tauri.app/) · Rust · `windows` crate (`Media_Control`, `Networking_Connectivity`, `Win32_System_Power`, `Win32_System_SystemInformation`, `Win32_System_DataExchange`, `Win32_System_Memory`, `Win32_Graphics_Gdi`, `Win32_Media_Audio`, `SendInput`)
+- **Desktop Shell & Backend:** [Tauri v2](https://v2.tauri.app/) · Rust · `windows` crate (`Media_Control`, `Media_Ocr`, `Graphics_Imaging`, `Globalization`, `Networking_Connectivity`, `Win32_NetworkManagement_IpHelper`, `Win32_System_Power`, `Win32_System_SystemInformation`, `Win32_System_DataExchange`, `Win32_System_Memory`, `Win32_Graphics_Gdi`, `Win32_Media_Audio`, `SendInput`)
 - **Frontend Desktop & Web:** React 19 · TypeScript · Vite 6 · Tailwind CSS v4
 - **Computer Vision:** `@mediapipe/tasks-vision` (`FaceDetector` & `HandLandmarker`)
 - **Demo Video Motion Graphic:** Remotion 4
@@ -125,7 +125,7 @@ npm run desktop:build
 
 Output *build* desktop:
 - Executable mandiri: `src-tauri/target/release/gestry.exe`
-- Installer Windows (NSIS): `src-tauri/target/release/bundle/nsis/Gestry_0.3.0_x64-setup.exe`
+- Installer Windows (NSIS): `src-tauri/target/release/bundle/nsis/Gestry_0.4.0_x64-setup.exe`
 
 ```powershell
 # Menjalankan atau mem-build landing page (folder website/)

@@ -1,8 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import { AI_PROVIDERS, fetchGeminiModels, testAiConnection } from '../core/aiAssistant';
-import type { AiChatMessage, AiCommandResult, AiConfig, AiProviderId } from '../core/types';
-import { openExternalTarget } from '../platform/tauriBridge';
-import { CheckIcon, SlidersIcon, SparkIcon } from './Icons';
+import type {
+  AiChatMessage,
+  AiCommandResult,
+  AiConfig,
+  AiProviderId,
+  AiToneId,
+} from '../core/types';
+import { isTauriRuntime, openExternalTarget } from '../platform/tauriBridge';
+import { CheckIcon, ClipboardIcon, SlidersIcon, SparkIcon } from './Icons';
+
+const AI_TONE_OPTIONS: { id: AiToneId; label: string }[] = [
+  { id: 'casual', label: 'Santai' },
+  { id: 'concise', label: 'Ringkas' },
+  { id: 'professional', label: 'Profesional' },
+];
+
+const CONTEXT_QUICK_ACTIONS: { label: string; instruction: string }[] = [
+  { label: 'Jelaskan', instruction: 'Jelaskan isi teks ini dengan jelas dan mudah dipahami.' },
+  { label: 'Terjemahkan ID', instruction: 'Terjemahkan teks ini ke Bahasa Indonesia yang natural.' },
+  { label: 'Rangkum', instruction: 'Rangkum poin-poin penting dari teks ini.' },
+  { label: 'Perbaiki / Solusi', instruction: 'Jika ini kode/error/tulisan, jelaskan masalahnya atau rapikan hasilnya.' },
+];
 
 const QUICK_AI_PROMPTS = [
   'Cuaca Jakarta hari ini',
@@ -22,6 +41,8 @@ interface AiAssistantViewProps {
   onRunAiPrompt: (prompt: string) => Promise<void>;
   onClearAiChat: () => void;
   onUpdateAiConfig: (config: AiConfig) => void;
+  onReadClipboardText?: () => Promise<string | null>;
+  onCaptureOcrText?: () => Promise<string | null>;
 }
 
 export function AiAssistantView({
@@ -33,9 +54,19 @@ export function AiAssistantView({
   onRunAiPrompt,
   onClearAiChat,
   onUpdateAiConfig,
+  onReadClipboardText,
+  onCaptureOcrText,
 }: AiAssistantViewProps) {
+  const inTauri = isTauriRuntime();
   const hasSavedKey = Boolean(aiConfig.apiKey.trim());
+  const currentTone: AiToneId = aiConfig.tone ?? 'casual';
   const [promptInput, setPromptInput] = useState('');
+  const [attachedContext, setAttachedContext] = useState<{
+    source: 'Clipboard' | 'OCR Layar';
+    text: string;
+  } | null>(null);
+  const [contextNotice, setContextNotice] = useState<string | null>(null);
+  const [capturingOcr, setCapturingOcr] = useState(false);
   const [draftAi, setDraftAi] = useState<AiConfig>(aiConfig);
   const [showApiConfig, setShowApiConfig] = useState(() => !hasSavedKey);
   const [showKey, setShowKey] = useState(false);
@@ -62,9 +93,56 @@ export function AiAssistantView({
   const handleRunSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const clean = promptInput.trim();
-    if (!clean || aiBusy) return;
+    if ((!clean && !attachedContext) || aiBusy) return;
     setPromptInput('');
+    const ctx = attachedContext;
+    if (ctx) {
+      setAttachedContext(null);
+      const userQuestion = clean || 'Jelaskan dan bantu proses teks berikut.';
+      await onRunAiPrompt(`${userQuestion}\n\nKonteks (${ctx.source}):\n${ctx.text}`);
+      return;
+    }
     await onRunAiPrompt(clean);
+  };
+
+  const handleAttachClipboard = async () => {
+    setContextNotice(null);
+    let text: string | null = null;
+    if (onReadClipboardText) {
+      text = await onReadClipboardText();
+    } else {
+      text = await navigator.clipboard?.readText().catch(() => null);
+    }
+    const clean = text?.trim() ?? '';
+    if (!clean) {
+      setContextNotice('Clipboard masih kosong atau bukan berisi teks.');
+      return;
+    }
+    setAttachedContext({ source: 'Clipboard', text: clean.slice(0, 2000) });
+  };
+
+  const handleAttachOcr = async () => {
+    if (!onCaptureOcrText || capturingOcr) return;
+    setContextNotice(null);
+    setCapturingOcr(true);
+    try {
+      const text = await onCaptureOcrText();
+      const clean = text?.trim() ?? '';
+      if (!clean) {
+        setContextNotice('OCR dibatalkan atau tidak ada teks yang terbaca di area tersebut.');
+        return;
+      }
+      setAttachedContext({ source: 'OCR Layar', text: clean.slice(0, 2000) });
+    } finally {
+      setCapturingOcr(false);
+    }
+  };
+
+  const handleRunWithContext = async (instruction: string) => {
+    if (!attachedContext || aiBusy) return;
+    const ctx = attachedContext;
+    setAttachedContext(null);
+    await onRunAiPrompt(`${instruction}\n\nKonteks (${ctx.source}):\n${ctx.text}`);
   };
 
   const handleProviderChange = (provider: AiProviderId) => {
@@ -169,20 +247,43 @@ export function AiAssistantView({
 
       {/* Panel 1: Chat Interaktif Utama */}
       <section aria-label="Chat dan perintah AI interaktif" className="brutal-panel p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <SparkIcon className="w-4 h-4 text-[var(--accent)]" />
             <h2 className="text-sm font-bold">Chat &amp; Perintah Cepat</h2>
           </div>
-          {aiMessages.length > 0 && (
-            <button
-              type="button"
-              onClick={onClearAiChat}
-              className="brutal-btn min-h-[28px] px-2.5 py-1 rounded-[6px] text-[11px] font-semibold hover:text-[var(--danger)] cursor-pointer shrink-0"
-            >
-              Bersihkan Chat
-            </button>
-          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center rounded-[6px] border border-[#2A2A25] bg-[#0B0B0A] p-0.5">
+              {AI_TONE_OPTIONS.map((t) => {
+                const active = currentTone === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => onUpdateAiConfig({ ...aiConfig, tone: t.id })}
+                    className={`px-2 py-1 rounded-[4px] text-[10px] font-bold cursor-pointer transition-colors ${
+                      active
+                        ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {aiMessages.length > 0 && (
+              <button
+                type="button"
+                onClick={onClearAiChat}
+                className="brutal-btn min-h-[28px] px-2.5 py-1 rounded-[6px] text-[11px] font-semibold hover:text-[var(--danger)] cursor-pointer shrink-0"
+              >
+                Bersihkan Chat
+              </button>
+            )}
+          </div>
         </div>
 
         <div
@@ -270,12 +371,79 @@ export function AiAssistantView({
           )}
         </div>
 
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleAttachClipboard}
+              disabled={aiBusy}
+              className="brutal-btn inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 rounded-[6px] text-[11px] font-bold hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer disabled:opacity-50"
+            >
+              <ClipboardIcon className="w-3.5 h-3.5 shrink-0" />
+              <span>Sisipkan Clipboard</span>
+            </button>
+
+            {inTauri && onCaptureOcrText && (
+              <button
+                type="button"
+                onClick={handleAttachOcr}
+                disabled={aiBusy || capturingOcr}
+                className="brutal-btn inline-flex items-center gap-1.5 min-h-[30px] px-2.5 py-1 rounded-[6px] text-[11px] font-bold hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer disabled:opacity-50"
+              >
+                <SparkIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>{capturingOcr ? 'Memilih area...' : 'OCR Layar → AI'}</span>
+              </button>
+            )}
+          </div>
+
+          {contextNotice && (
+            <span className="text-[11px] font-medium text-[#FFB800]">{contextNotice}</span>
+          )}
+        </div>
+
+        {attachedContext && (
+          <div className="rounded-[8px] border border-[var(--accent)]/60 bg-[#12120F] p-3 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono-num text-[10px] font-bold text-[var(--accent)]">
+                LAMPIRAN {attachedContext.source.toUpperCase()} · {attachedContext.text.length} KARAKTER
+              </span>
+              <button
+                type="button"
+                onClick={() => setAttachedContext(null)}
+                className="text-[11px] font-semibold text-[var(--ink-muted)] hover:text-[var(--danger)] cursor-pointer"
+              >
+                Hapus
+              </button>
+            </div>
+            <p className="font-mono-num text-[11px] text-[var(--ink)] bg-[#0B0B0A] border border-[#262622] rounded-[5px] px-2.5 py-2 line-clamp-2 whitespace-pre-wrap">
+              {attachedContext.text}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {CONTEXT_QUICK_ACTIONS.map((qa) => (
+                <button
+                  key={qa.label}
+                  type="button"
+                  disabled={aiBusy}
+                  onClick={() => handleRunWithContext(qa.instruction)}
+                  className="min-h-[28px] px-2.5 py-1 rounded-[5px] border border-[#32322C] bg-[#0B0B0A] hover:border-[var(--accent)] hover:text-[var(--accent)] text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {qa.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <form onSubmit={handleRunSubmit} className="flex flex-col sm:flex-row gap-2.5">
           <input
             type="text"
             value={promptInput}
             onChange={(e) => setPromptInput(e.target.value)}
-            placeholder="Tanya sesuatu, hitung '15% dari 480rb', 'cuaca Bandung', atau 'buka Chrome'..."
+            placeholder={
+              attachedContext
+                ? `Tulis pertanyaan tentang ${attachedContext.source} di atas, atau klik aksi cepat...`
+                : "Tanya sesuatu, hitung '15% dari 480rb', 'buka Task Manager', atau ngobrol santai..."
+            }
             className="flex-1 min-w-0 rounded-[6px] border border-[#32322C] focus:border-[var(--accent)] bg-[#0B0B0A] px-3.5 py-2.5 text-sm text-[var(--ink)] placeholder:text-[#6D695F]"
           />
           <button

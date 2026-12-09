@@ -8,6 +8,7 @@ import {
   emitIslandAction,
   emitIslandReady,
   inspectDroppedFile,
+  listenGlobalShortcut,
   listenIslandState,
   openLocalFile,
   revealLocalFile,
@@ -76,6 +77,7 @@ export function IslandWindowApp() {
   const [state, setState] = useState<IslandStatePayload>(INITIAL_ISLAND_STATE);
   const [externalDragHover, setExternalDragHover] = useState(false);
   const [shelfDropPulse, setShelfDropPulse] = useState(0);
+  const [quickAiPulse, setQuickAiPulse] = useState(0);
   const [windowMode, setWindowMode] = useState<IslandWindowMode>('slim');
 
   useEffect(() => {
@@ -90,6 +92,15 @@ export function IslandWindowApp() {
     document.documentElement.dataset.window = 'island';
     let unlistenState: (() => void) | undefined;
     let unlistenDragDrop: (() => void) | undefined;
+    let unlistenShortcut: (() => void) | undefined;
+
+    listenGlobalShortcut((action) => {
+      if (action === 'quick_ai') {
+        setQuickAiPulse((n) => n + 1);
+      }
+    }).then((fn) => {
+      unlistenShortcut = fn;
+    });
 
     listenIslandState((payload) => {
       setState(payload);
@@ -137,6 +148,7 @@ export function IslandWindowApp() {
     return () => {
       unlistenState?.();
       unlistenDragDrop?.();
+      unlistenShortcut?.();
       delete document.documentElement.dataset.window;
     };
   }, []);
@@ -194,6 +206,7 @@ export function IslandWindowApp() {
         onClearAiChat={() => emitIslandAction({ type: 'clear_ai_chat' })}
         externalDragHover={externalDragHover}
         shelfDropPulse={shelfDropPulse}
+        quickAiPulse={quickAiPulse}
         onExpandedChange={undefined}
         onWindowModeChange={setWindowMode}
         onOpenDashboard={handleOpenDashboard}

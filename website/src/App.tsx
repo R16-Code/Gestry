@@ -342,7 +342,7 @@ export default function App() {
                     Hover Album Art, 5 Tab &amp; Ekspresi Mata OS
                   </h3>
                   <p className="text-xs sm:text-sm text-[#B5B0A4] leading-relaxed max-w-xl">
-                    Kapsul Living Standby dengan 8 ekspresi mata adaptif OS, Auto-Collapse saat klik luar, pilihan Multi-Monitor, Sensitivitas Hover, 5 Tema Aksen Warna, dan tombol/shortcut Alt + G.
+                    Kapsul Living Standby dengan 3 Gaya Mata (Neo Block, Soft Pill, Cyber Visor), quick actions saat hover, Shortcut Global Kustom (Alt+G, Alt+Shift+S, Alt+Shift+O, Alt+Space), pilihan Multi-Monitor, dan 5 Tema Aksen Warna.
                   </p>
                 </div>
 
@@ -423,7 +423,7 @@ export default function App() {
                   </span>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Grid monitor sistem 2×2 (Daya + AWAKE, RAM &amp; CPU real-time, Audio Mute + scroll volume bar, Wi-Fi), Album Art SMTC, Auto-Start, serta Update Checker GitHub Releases.
+                  Grid monitor sistem 2×2 (Daya + AWAKE, RAM &amp; CPU real-time, Audio Mute + scroll volume bar, Wi-Fi + Network Speed ↓/↑), Album Art SMTC, Auto-Start, Backup .json, dan Update Checker.
                 </p>
               </div>
 
@@ -440,7 +440,7 @@ export default function App() {
                   </div>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Timer Fokus plus Pengingat Jam harian, Focus Watchdog, dan Drop Shelf 2.0 dengan Quick Capture screenshot langsung masuk Shelf &amp; otomatis siap Ctrl+V.
+                  Timer Fokus, pengingat Istirahat Mata (20-20-20) &amp; Minum Air custom, serta Drop Shelf 2.0 dengan Screenshot Penuh, Capture Area interaktif, dan OCR Teks Layar offline.
                 </p>
               </div>
 
@@ -476,7 +476,7 @@ export default function App() {
                   </span>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Chat interaktif dua mode (Gemini, Groq, OpenAI, atau offline) dengan kalkulator diskon/unit presisi, cuaca real-time, pencarian Google, dan kontrol aplikasi Windows.
+                  Chat interaktif (Gemini, Groq, OpenAI, atau offline) dengan Tanya Clipboard / OCR 1 klik, 3 Gaya Bicara (Santai/Ringkas/Profesional), kalkulator, cuaca, dan buka app/utilitas Windows.
                 </p>
               </div>
             </div>

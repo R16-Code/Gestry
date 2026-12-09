@@ -117,6 +117,7 @@ interface DynamicIslandProps {
   livePickingColor?: string | null;
   externalDragHover?: boolean;
   shelfDropPulse?: number;
+  quickAiPulse?: number;
   onToggleCamera: () => void;
   onTogglePause: () => void;
   onToggleAirGesture: () => void;
@@ -229,6 +230,7 @@ export function DynamicIsland({
   livePickingColor = null,
   externalDragHover,
   shelfDropPulse,
+  quickAiPulse,
   onToggleCamera,
   onTogglePause,
   onToggleAirGesture,
@@ -298,6 +300,7 @@ export function DynamicIsland({
   const [nowClock, setNowClock] = useState(() => readNowClock());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const aiListRef = useRef<HTMLDivElement | null>(null);
+  const aiInputRef = useRef<HTMLInputElement | null>(null);
   const shellRef = useRef<HTMLDivElement | null>(null);
   const pickingFileRef = useRef(false);
 
@@ -323,6 +326,14 @@ export function DynamicIsland({
       setExpanded(true);
     }
   }, [shelfDropPulse]);
+
+  useEffect(() => {
+    if ((quickAiPulse ?? 0) > 0) {
+      setDrawerTab('ai');
+      setExpanded(true);
+      window.setTimeout(() => aiInputRef.current?.focus(), 80);
+    }
+  }, [quickAiPulse]);
 
   useEffect(() => {
     return () => {
@@ -2045,6 +2056,7 @@ export function DynamicIsland({
 
                   <form onSubmit={handleAiSubmit} className="flex gap-1.5">
                     <input
+                      ref={aiInputRef}
                       type="text"
                       value={aiInput}
                       onChange={(e) => setAiInput(e.target.value)}

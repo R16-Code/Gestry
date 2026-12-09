@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
+import { DEFAULT_GLOBAL_SHORTCUTS } from '../core/storage';
 import type {
   AccentThemeId,
   CompanionState,
   EyeStyleId,
+  GlobalShortcutsConfig,
   HoverSensitivity,
   IslandEvent,
   MonitorInfo,
@@ -66,6 +68,64 @@ const HOVER_SENSITIVITIES: { id: HoverSensitivity; label: string }[] = [
   { id: 'relaxed', label: 'Santai' },
 ];
 
+const SHORTCUT_ITEMS: {
+  key: keyof GlobalShortcutsConfig;
+  label: string;
+  desc: string;
+}[] = [
+  {
+    key: 'toggleIsland',
+    label: 'Tampilkan / Sembunyikan Island',
+    desc: 'Cocok saat presentasi, nonton layar penuh, atau gaming',
+  },
+  {
+    key: 'captureRegion',
+    label: 'Capture Area ke Shelf',
+    desc: 'Pilih area layar bebas dan langsung masuk Clipboard',
+  },
+  {
+    key: 'ocrRegion',
+    label: 'OCR Teks Layar',
+    desc: 'Salin teks dari gambar atau aplikasi ke Clipboard secara offline',
+  },
+  {
+    key: 'quickAi',
+    label: 'Quick AI (Gaya Spotlight)',
+    desc: 'Buka tab AI Dynamic Island dan langsung fokus mengetik',
+  },
+];
+
+function formatRecordedShortcut(e: KeyboardEvent): string | null {
+  if (e.key === 'Escape') return 'ESCAPE';
+  if (
+    e.key === 'Control' ||
+    e.key === 'Alt' ||
+    e.key === 'Shift' ||
+    e.key === 'Meta'
+  ) {
+    return null;
+  }
+  const mods: string[] = [];
+  if (e.ctrlKey) mods.push('Ctrl');
+  if (e.altKey) mods.push('Alt');
+  if (e.shiftKey) mods.push('Shift');
+  if (mods.length === 0) return null;
+
+  let mainKey = '';
+  if (e.code === 'Space' || e.key === ' ') mainKey = 'Space';
+  else if (e.key === 'Tab') mainKey = 'Tab';
+  else if (e.key === 'Enter') mainKey = 'Enter';
+  else if (e.key === '`' || e.code === 'Backquote') mainKey = '`';
+  else if (e.key === '/' || e.code === 'Slash') mainKey = '/';
+  else if (/^F([1-9]|1[0-2])$/i.test(e.key)) mainKey = e.key.toUpperCase();
+  else if (/^Key([A-Z])$/.test(e.code)) mainKey = e.code.slice(3);
+  else if (/^Digit([0-9])$/.test(e.code)) mainKey = e.code.slice(5);
+  else if (/^[a-zA-Z0-9]$/.test(e.key)) mainKey = e.key.toUpperCase();
+
+  if (!mainKey) return null;
+  return [...mods, mainKey].join('+');
+}
+
 export function SettingsView({
   settings,
   previewMood,
@@ -87,6 +147,9 @@ export function SettingsView({
 }: SettingsViewProps) {
   const inTauri = isTauriRuntime();
   const [activeTab, setActiveTab] = useState<SettingsTab>('island');
+  const [recordingShortcut, setRecordingShortcut] =
+    useState<keyof GlobalShortcutsConfig | null>(null);
+  const [shortcutHint, setShortcutHint] = useState<string | null>(null);
   const [autoStartEnabled, setAutoStartEnabled] = useState(false);
   const [autoStartBusy, setAutoStartBusy] = useState(false);
   const [backupNotice, setBackupNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -96,6 +159,34 @@ export function SettingsView({
     if (!inTauri) return;
     getWindowsAutostart().then(setAutoStartEnabled);
   }, [inTauri]);
+
+  useEffect(() => {
+    if (!recordingShortcut) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const combo = formatRecordedShortcut(e);
+      if (combo === 'ESCAPE') {
+        setRecordingShortcut(null);
+        setShortcutHint(null);
+        return;
+      }
+      if (!combo) {
+        setShortcutHint('Gunakan minimal 1 modifier (Alt / Ctrl / Shift) + huruf, angka, atau Space.');
+        return;
+      }
+      onUpdateSettings({
+        globalShortcuts: {
+          ...settings.globalShortcuts,
+          [recordingShortcut]: combo,
+        },
+      });
+      setRecordingShortcut(null);
+      setShortcutHint(null);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onUpdateSettings, recordingShortcut, settings.globalShortcuts]);
 
   const handleToggleAutoStart = async (checked: boolean) => {
     setAutoStartBusy(true);
@@ -142,7 +233,8 @@ export function SettingsView({
 
       {/* TAB 1: Tampilan & Island */}
       {activeTab === 'island' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
           {/* Left Card: Gaya & Visual */}
           <section className="brutal-panel p-5 flex flex-col justify-between gap-5">
             <div className="space-y-5">
@@ -219,13 +311,13 @@ export function SettingsView({
 
             <div className="pt-3 border-t border-[#22221E] flex items-center justify-between gap-3 text-xs">
               <div>
-                <p className="font-semibold">Sembunyikan / Tampilkan Island</p>
+                <p className="font-semibold">Shortcut Global Cepat</p>
                 <p className="text-[var(--ink-muted)] mt-0.5">
-                  Shortcut global cepat saat presentasi atau layar penuh
+                  Atur hotkey Toggle Island, Capture Area, OCR, dan Quick AI di panel bawah
                 </p>
               </div>
               <kbd className="font-mono-num text-[11px] font-bold px-2.5 py-1 rounded-[5px] border border-[#32322C] bg-[#0B0B0A] text-[var(--accent)] shrink-0">
-                Alt + G
+                {settings.globalShortcuts.toggleIsland || 'Nonaktif'}
               </kbd>
             </div>
           </section>
@@ -387,6 +479,94 @@ export function SettingsView({
                   ariaLabel="Mode mata kalem"
                 />
               </div>
+            </div>
+          </section>
+          </div>
+
+          {/* Shortcut Global Cepat (Kustom) */}
+          <section className="brutal-panel p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold">Shortcut Global Cepat (Gaya Spotlight)</h2>
+                <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                  Tekan dari aplikasi mana saja di Windows. Klik <strong className="text-[var(--ink)]">Ubah</strong> lalu tekan kombinasi (misalnya <span className="font-mono-num">Alt+Space</span>), atau <span className="font-mono-num">Esc</span> untuk batal.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setRecordingShortcut(null);
+                  setShortcutHint(null);
+                  onUpdateSettings({ globalShortcuts: { ...DEFAULT_GLOBAL_SHORTCUTS } });
+                }}
+                className="brutal-btn min-h-[30px] px-3 py-1 rounded-[6px] text-[11px] font-semibold cursor-pointer shrink-0"
+              >
+                Reset Default
+              </button>
+            </div>
+
+            {shortcutHint && (
+              <p className="text-[11px] font-medium text-[#FFB800]">{shortcutHint}</p>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              {SHORTCUT_ITEMS.map((item) => {
+                const value = settings.globalShortcuts[item.key];
+                const isRecording = recordingShortcut === item.key;
+                return (
+                  <div
+                    key={item.key}
+                    className={`rounded-[8px] border p-3.5 flex items-center justify-between gap-3 ${
+                      isRecording
+                        ? 'border-[var(--accent)] bg-[#171712]'
+                        : 'border-[#262622] bg-[#0B0B0A]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold truncate">{item.label}</p>
+                      <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">{item.desc}</p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShortcutHint(null);
+                          setRecordingShortcut(isRecording ? null : item.key);
+                        }}
+                        className={`min-h-[30px] px-2.5 py-1 rounded-[5px] border font-mono-num text-[11px] font-bold cursor-pointer transition-colors ${
+                          isRecording
+                            ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)] animate-pulse'
+                            : value
+                              ? 'bg-[#131311] border-[#32322C] text-[var(--accent)] hover:border-[var(--accent)]'
+                              : 'bg-[#131311] border-[#262622] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        {isRecording ? 'Tekan tombol...' : value || 'Nonaktif'}
+                      </button>
+
+                      {value && !isRecording && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateSettings({
+                              globalShortcuts: {
+                                ...settings.globalShortcuts,
+                                [item.key]: '',
+                              },
+                            })
+                          }
+                          title="Nonaktifkan shortcut ini"
+                          aria-label={`Nonaktifkan ${item.label}`}
+                          className="min-h-[30px] px-2 py-1 rounded-[5px] border border-[#262622] bg-[#131311] text-[10px] font-bold text-[var(--ink-muted)] hover:text-[var(--danger)] hover:border-[var(--danger)]/50 cursor-pointer"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </section>
         </div>

@@ -6,6 +6,7 @@ import {
 } from './actions';
 import type {
   AccentThemeId,
+  AiToneId,
   ChecklistItem,
   ClipboardEntry,
   ClockReminder,
@@ -13,6 +14,7 @@ import type {
   DailyLog,
   EyeStyleId,
   GestureType,
+  GlobalShortcutsConfig,
   HoverSensitivity,
   IslandPosition,
   QuickSnippet,
@@ -73,6 +75,13 @@ export const DEFAULT_DISTRACTION_KEYWORDS: string[] = [
   'tokopedia',
 ];
 
+export const DEFAULT_GLOBAL_SHORTCUTS: GlobalShortcutsConfig = {
+  toggleIsland: 'Alt+G',
+  captureRegion: 'Alt+Shift+S',
+  ocrRegion: 'Alt+Shift+O',
+  quickAi: 'Alt+Space',
+};
+
 export const DEFAULT_SETTINGS: UserSettings = {
   soundEnabled: true,
   calmEyesMode: false,
@@ -82,6 +91,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   accentTheme: 'lime',
   eyeStyle: 'neo',
   hoverSensitivity: 'normal',
+  globalShortcuts: { ...DEFAULT_GLOBAL_SHORTCUTS },
   eyeBreakEnabled: false,
   eyeBreakIntervalMinutes: 20,
   eyeBreakDurationSeconds: 20,
@@ -101,6 +111,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
     provider: 'gemini',
     apiKey: '',
     model: 'gemini-flash-latest',
+    tone: 'casual',
   },
 };
 
@@ -230,9 +241,35 @@ export function loadSettings(): UserSettings {
         ? parsed.islandMonitorIndex
         : null;
 
+    const rawTone = parsed.aiConfig?.tone;
+    const sanitizedTone: AiToneId =
+      rawTone === 'casual' || rawTone === 'concise' || rawTone === 'professional'
+        ? rawTone
+        : 'casual';
+
     const mergedAi = {
       ...DEFAULT_SETTINGS.aiConfig,
       ...(parsed.aiConfig ?? {}),
+      tone: sanitizedTone,
+    };
+
+    const sanitizeKey = (val: unknown, fallback: string) =>
+      typeof val === 'string' ? val.trim().slice(0, 32) : fallback;
+
+    const globalShortcuts: GlobalShortcutsConfig = {
+      toggleIsland: sanitizeKey(
+        parsed.globalShortcuts?.toggleIsland,
+        DEFAULT_GLOBAL_SHORTCUTS.toggleIsland
+      ),
+      captureRegion: sanitizeKey(
+        parsed.globalShortcuts?.captureRegion,
+        DEFAULT_GLOBAL_SHORTCUTS.captureRegion
+      ),
+      ocrRegion: sanitizeKey(
+        parsed.globalShortcuts?.ocrRegion,
+        DEFAULT_GLOBAL_SHORTCUTS.ocrRegion
+      ),
+      quickAi: sanitizeKey(parsed.globalShortcuts?.quickAi, DEFAULT_GLOBAL_SHORTCUTS.quickAi),
     };
     if (
       mergedAi.provider === 'gemini' &&
@@ -256,6 +293,7 @@ export function loadSettings(): UserSettings {
       accentTheme,
       eyeStyle,
       hoverSensitivity,
+      globalShortcuts,
       eyeBreakEnabled,
       eyeBreakIntervalMinutes,
       eyeBreakDurationSeconds,

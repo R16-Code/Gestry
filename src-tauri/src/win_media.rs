@@ -1,4 +1,24 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlobalShortcutsSpec {
+    pub toggle_island: String,
+    pub capture_region: String,
+    pub ocr_region: String,
+    pub quick_ai: String,
+}
+
+impl Default for GlobalShortcutsSpec {
+    fn default() -> Self {
+        Self {
+            toggle_island: "Alt+G".to_string(),
+            capture_region: "Alt+Shift+S".to_string(),
+            ocr_region: "Alt+Shift+O".to_string(),
+            quick_ai: "Alt+Space".to_string(),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -43,9 +63,9 @@ pub struct ClipboardUpdate {
 
 #[cfg(windows)]
 mod platform_impl {
-    use super::{ClipboardUpdate, WindowsMediaInfo, WindowsSystemPulse};
+    use super::{ClipboardUpdate, GlobalShortcutsSpec, WindowsMediaInfo, WindowsSystemPulse};
     use std::sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         Mutex, OnceLock,
     };
     use windows::{
@@ -64,7 +84,7 @@ mod platform_impl {
         Storage::{FileAccessMode, StorageFile, Streams::DataReader},
         Win32::{
             Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
-            Foundation::{BOOL, FILETIME, HANDLE, HGLOBAL, HWND, POINT},
+            Foundation::{BOOL, FILETIME, HANDLE, HGLOBAL, HWND, LPARAM, POINT, WPARAM},
             Graphics::Gdi::{GetDC, GetPixel, ReleaseDC},
             Media::Audio::{
                 eConsole, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator,
@@ -88,16 +108,17 @@ mod platform_impl {
                     ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SYSTEM_POWER_STATUS,
                 },
                 SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
-                Threading::GetSystemTimes,
+                Threading::{GetCurrentThreadId, GetSystemTimes},
             },
             UI::{
                 Input::KeyboardAndMouse::{
-                    GetAsyncKeyState, RegisterHotKey, SendInput, INPUT, INPUT_0, INPUT_MOUSE,
-                    MOD_ALT, MOD_NOREPEAT, MOUSEEVENTF_WHEEL, MOUSEINPUT,
+                    GetAsyncKeyState, RegisterHotKey, SendInput, UnregisterHotKey,
+                    HOT_KEY_MODIFIERS, INPUT, INPUT_0, INPUT_MOUSE, MOD_ALT, MOD_CONTROL,
+                    MOD_NOREPEAT, MOD_SHIFT, MOUSEEVENTF_WHEEL, MOUSEINPUT,
                 },
                 WindowsAndMessaging::{
-                    GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowTextW, MSG,
-                    WM_HOTKEY,
+                    GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowTextW,
+                    PostThreadMessageW, MSG, WM_APP, WM_HOTKEY,
                 },
             },
         },
@@ -108,6 +129,9 @@ mod platform_impl {
     static PREV_NET_BYTES: OnceLock<Mutex<(std::time::Instant, u64, u64)>> = OnceLock::new();
     static KEEP_AWAKE_ACTIVE: AtomicBool = AtomicBool::new(false);
     static KEEP_AWAKE_THREAD: OnceLock<()> = OnceLock::new();
+    static HOTKEY_CONFIG: OnceLock<Mutex<GlobalShortcutsSpec>> = OnceLock::new();
+    static HOTKEY_THREAD_ID: AtomicU32 = AtomicU32::new(0);
+    const HOTKEY_RELOAD_MSG: u32 = WM_APP + 7;
 
     fn sample_network_speed_kbps() -> (Option<u32>, Option<u32>) {
         let mut table_ptr: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
@@ -627,17 +651,123 @@ mod platform_impl {
         pulse
     }
 
-    pub fn start_global_hotkey_listener<F: Fn() + Send + 'static>(on_toggle: F) {
-        std::thread::spawn(move || {
-            // Alt + G global hotkey (VK_G = 0x47)
-            let ok = unsafe { RegisterHotKey(HWND::default(), 1, MOD_ALT | MOD_NOREPEAT, 0x47) };
-            if ok.is_err() {
-                return;
+    fn parse_shortcut_combo(raw: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let mut mods = HOT_KEY_MODIFIERS(0);
+        let mut has_mod = false;
+        let mut vk: Option<u32> = None;
+
+        for part in trimmed.split('+').map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            let lower = part.to_ascii_lowercase();
+            match lower.as_str() {
+                "alt" => {
+                    mods |= MOD_ALT;
+                    has_mod = true;
+                }
+                "ctrl" | "control" => {
+                    mods |= MOD_CONTROL;
+                    has_mod = true;
+                }
+                "shift" => {
+                    mods |= MOD_SHIFT;
+                    has_mod = true;
+                }
+                "space" => vk = Some(0x20),
+                "tab" => vk = Some(0x09),
+                "enter" | "return" => vk = Some(0x0D),
+                "backquote" | "`" => vk = Some(0xC0),
+                "slash" | "/" => vk = Some(0xBF),
+                _ => {
+                    if let Some(rest) = lower.strip_prefix('f') {
+                        if let Ok(num) = rest.parse::<u32>() {
+                            if (1..=12).contains(&num) {
+                                vk = Some(0x70 + num - 1);
+                                continue;
+                            }
+                        }
+                    }
+                    let chars: Vec<char> = part.chars().collect();
+                    if chars.len() == 1 {
+                        let ch = chars[0].to_ascii_uppercase();
+                        if ch.is_ascii_alphanumeric() {
+                            vk = Some(ch as u32);
+                        }
+                    }
+                }
             }
+        }
+
+        if !has_mod {
+            return None;
+        }
+        vk.map(|code| (mods | MOD_NOREPEAT, code))
+    }
+
+    fn apply_hotkeys(spec: &GlobalShortcutsSpec) {
+        let specs: [(i32, &str); 4] = [
+            (1, &spec.toggle_island),
+            (2, &spec.capture_region),
+            (3, &spec.ocr_region),
+            (4, &spec.quick_ai),
+        ];
+        for (id, combo) in specs {
+            unsafe {
+                let _ = UnregisterHotKey(HWND::default(), id);
+            }
+            if let Some((mods, vk)) = parse_shortcut_combo(combo) {
+                unsafe {
+                    let _ = RegisterHotKey(HWND::default(), id, mods, vk);
+                }
+            }
+        }
+    }
+
+    pub fn update_global_hotkeys_sync(spec: GlobalShortcutsSpec) {
+        let cell = HOTKEY_CONFIG.get_or_init(|| Mutex::new(GlobalShortcutsSpec::default()));
+        if let Ok(mut guard) = cell.lock() {
+            *guard = spec;
+        }
+        let tid = HOTKEY_THREAD_ID.load(Ordering::Relaxed);
+        if tid != 0 {
+            unsafe {
+                let _ = PostThreadMessageW(tid, HOTKEY_RELOAD_MSG, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+
+    pub fn start_global_hotkey_listener<F: Fn(&'static str) + Send + 'static>(on_action: F) {
+        std::thread::spawn(move || {
+            let tid = unsafe { GetCurrentThreadId() };
+            HOTKEY_THREAD_ID.store(tid, Ordering::Relaxed);
+
+            let initial = HOTKEY_CONFIG
+                .get_or_init(|| Mutex::new(GlobalShortcutsSpec::default()))
+                .lock()
+                .map(|g| g.clone())
+                .unwrap_or_default();
+            apply_hotkeys(&initial);
+
             let mut msg = MSG::default();
             while unsafe { GetMessageW(&mut msg, HWND::default(), 0, 0) }.as_bool() {
-                if msg.message == WM_HOTKEY && msg.wParam.0 == 1 {
-                    on_toggle();
+                if msg.message == HOTKEY_RELOAD_MSG {
+                    if let Some(cell) = HOTKEY_CONFIG.get() {
+                        if let Ok(guard) = cell.lock() {
+                            apply_hotkeys(&guard);
+                        }
+                    }
+                    continue;
+                }
+                if msg.message == WM_HOTKEY {
+                    match msg.wParam.0 {
+                        1 => on_action("toggle_island"),
+                        2 => on_action("capture_region"),
+                        3 => on_action("ocr_region"),
+                        4 => on_action("quick_ai"),
+                        _ => {}
+                    }
                 }
             }
         });
@@ -901,7 +1031,9 @@ mod platform_impl {
         WindowsSystemPulse::default()
     }
 
-    pub fn start_global_hotkey_listener<F: Fn() + Send + 'static>(_on_toggle: F) {}
+    pub fn start_global_hotkey_listener<F: Fn(&'static str) + Send + 'static>(_on_action: F) {}
+
+    pub fn update_global_hotkeys_sync(_spec: super::GlobalShortcutsSpec) {}
 
     pub fn set_keep_awake_sync(_enabled: bool) -> bool {
         false
@@ -932,5 +1064,6 @@ pub use platform_impl::{
     control_media_sync, get_keep_awake_sync, get_media_session_sync, get_system_pulse_sync,
     get_system_volume_sync, pick_screen_color_sync, read_clipboard_if_changed_sync,
     recognize_image_ocr_sync, scroll_os_sync, set_keep_awake_sync, set_system_volume_sync,
-    start_global_hotkey_listener, toggle_system_mute_sync, write_clipboard_text_sync,
+    start_global_hotkey_listener, toggle_system_mute_sync, update_global_hotkeys_sync,
+    write_clipboard_text_sync,
 };
