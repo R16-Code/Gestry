@@ -15,7 +15,7 @@ impl Default for GlobalShortcutsSpec {
             toggle_island: "Alt+G".to_string(),
             capture_region: "Alt+Shift+S".to_string(),
             ocr_region: "Alt+Shift+O".to_string(),
-            quick_ai: "Alt+Space".to_string(),
+            quick_ai: "Alt+Shift+Q".to_string(),
         }
     }
 }

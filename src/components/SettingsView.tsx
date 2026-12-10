@@ -489,7 +489,7 @@ export function SettingsView({
               <div>
                 <h2 className="text-sm font-bold">Shortcut Global Cepat (Gaya Spotlight)</h2>
                 <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
-                  Tekan dari aplikasi mana saja di Windows. Klik <strong className="text-[var(--ink)]">Ubah</strong> lalu tekan kombinasi (misalnya <span className="font-mono-num">Alt+Space</span>), atau <span className="font-mono-num">Esc</span> untuk batal.
+                  Tekan dari aplikasi mana saja di Windows. Klik <strong className="text-[var(--ink)]">Ubah</strong> lalu tekan kombinasi (misalnya <span className="font-mono-num">Alt+Shift+Q</span>), atau <span className="font-mono-num">Esc</span> untuk batal.
                 </p>
               </div>
               <button

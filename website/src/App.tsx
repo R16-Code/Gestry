@@ -342,7 +342,7 @@ export default function App() {
                     Hover Album Art, 5 Tab &amp; Ekspresi Mata OS
                   </h3>
                   <p className="text-xs sm:text-sm text-[#B5B0A4] leading-relaxed max-w-xl">
-                    Kapsul Living Standby dengan 3 Gaya Mata (Neo Block, Soft Pill, Cyber Visor), quick actions saat hover, Shortcut Global Kustom (Alt+G, Alt+Shift+S, Alt+Shift+O, Alt+Space), pilihan Multi-Monitor, dan 5 Tema Aksen Warna.
+                    Kapsul Living Standby dengan 3 Gaya Mata (Neo Block, Soft Pill, Cyber Visor), quick actions saat hover, Shortcut Global Kustom (Alt+G, Alt+Shift+S, Alt+Shift+O, Alt+Shift+Q), pilihan Multi-Monitor, dan 5 Tema Aksen Warna.
                   </p>
                 </div>
 

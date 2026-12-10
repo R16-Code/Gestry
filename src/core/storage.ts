@@ -79,7 +79,7 @@ export const DEFAULT_GLOBAL_SHORTCUTS: GlobalShortcutsConfig = {
   toggleIsland: 'Alt+G',
   captureRegion: 'Alt+Shift+S',
   ocrRegion: 'Alt+Shift+O',
-  quickAi: 'Alt+Space',
+  quickAi: 'Alt+Shift+Q',
 };
 
 export const DEFAULT_SETTINGS: UserSettings = {

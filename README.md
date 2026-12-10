@@ -38,7 +38,7 @@
 
 | Fitur | Ringkasan Kemampuan |
 | :--- | :--- |
-| **Dynamic Island 2.0 (Living Standby)** | Kapsul *always-on-top* dengan **3 Gaya Mata (`Neo Block`, `Soft Pill`, `Cyber Visor`)**, quick actions saat hover (Kamera, Capture, AI), **Global Shortcut Kustom** (`Alt+G`, `Alt+Shift+S`, `Alt+Shift+O`, `Alt+Space`), auto-collapse, Multi-Monitor, 5 Tema Aksen, dan **5 tab** (**Utama**, **Timer**, **AI**, **Shelf**, **Tools**). |
+| **Dynamic Island 2.0 (Living Standby)** | Kapsul *always-on-top* dengan **3 Gaya Mata (`Neo Block`, `Soft Pill`, `Cyber Visor`)**, quick actions saat hover (Kamera, Capture, AI), **Global Shortcut Kustom** (`Alt+G`, `Alt+Shift+S`, `Alt+Shift+O`, `Alt+Shift+Q`), auto-collapse, Multi-Monitor, 5 Tema Aksen, dan **5 tab** (**Utama**, **Timer**, **AI**, **Shelf**, **Tools**). |
 | **Mode Aktivitas & Utilitas Sistem** | Buat preset kerja untuk meluncurkan banyak aplikasi Windows sekaligus via `shell:AppsFolder` atau buka cepat utilitas Windows (**Task Manager**, **Settings**, **Control Panel**, **CMD**, dll.) dan kelola lewat tab **Riwayat** serta **Backup/Restore `.json`**. |
 | **Kontrol Gestur Udara** | Ditenagai **MediaPipe** lokal: jepit ibu jari-telunjuk lalu naik-turunkan tangan untuk mengatur volume speaker Windows (*Core Audio*), plus pemetaan bebas telapak terbuka, geser kiri/kanan, dan pose `1–4` jari. |
 | **Monitor 2×2, Net Speed & Update Checker** | **Grid monitor sistem 2×2** (Daya + `AWAKE`, **RAM & CPU**, Audio Mute + **scroll/klik bar volume**, serta **Wi-Fi + Network Speed `↓/↑`**), Album Art SMTC, Auto-Start Windows, dan **GitHub Release Update Checker**. |
@@ -57,7 +57,7 @@
 
 1. Unduh installer terbaru **`Gestry_0.4.0_x64-setup.exe`** (`2.44 MB`) dari halaman [**GitHub Releases**](https://github.com/R16-Code/Gestry/releases/latest) atau [**Website Gestry**](https://gestry.vercel.app/#unduh).
 2. Jalankan installer dan ikuti panduan hingga selesai. Saat pertama kali dibuka, Gestry menyediakan **panduan cepat 3 langkah** untuk memilih posisi Dynamic Island dan preferensi awal.
-3. Gunakan shortcut global kapan saja (`Alt + G` Island, `Alt + Shift + S` Capture Area, `Alt + Shift + O` OCR Layar, `Alt + Space` Quick AI — dapat dikustomisasi di Pengaturan), dan Gestry tetap siaga di **System Tray**.
+3. Gunakan shortcut global kapan saja (`Alt + G` Island, `Alt + Shift + S` Capture Area, `Alt + Shift + O` OCR Layar, `Alt + Shift + Q` Quick AI — dapat dikustomisasi di Pengaturan), dan Gestry tetap siaga di **System Tray**.
 
 <details>
 <summary>Catatan Windows Defender SmartScreen</summary>
