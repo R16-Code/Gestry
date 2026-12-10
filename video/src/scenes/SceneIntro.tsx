@@ -107,7 +107,7 @@ export const SceneIntro: React.FC = () => {
                 color: COLORS.volt,
               }}
             >
-              v0.2.0 (BETA) · WINDOWS X64
+              v0.4.0 (BETA) · WINDOWS X64
             </span>
           </div>
 
@@ -136,7 +136,7 @@ export const SceneIntro: React.FC = () => {
               textAlign: 'center',
             }}
           >
-            Dynamic Island 2.0, Asisten AI &amp; Gestur untuk Windows.
+            Dynamic Island, Gestur Udara &amp; Utilitas Cepat untuk Windows.
           </p>
 
           <div
@@ -150,7 +150,7 @@ export const SceneIntro: React.FC = () => {
               color: COLORS.good,
             }}
           >
-            {['KAMERA 100% LOKAL', '5 TAB + ALBUM ART', 'TAURI V2 · 2.37 MB'].map((tag) => (
+            {['KAMERA & OCR 100% LOKAL', 'GLOBAL SHORTCUTS', 'TAURI V2 · 2.44 MB'].map((tag) => (
               <span
                 key={tag}
                 style={{

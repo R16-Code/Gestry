@@ -22,6 +22,8 @@ export const FONT_SANS =
 export const FONT_MONO =
   '"JetBrains Mono", "Cascadia Code", "Consolas", monospace';
 
+export type EyeStyleId = 'neo' | 'pill' | 'visor';
+
 export type EyeMode =
   | 'idle'
   | 'music'
@@ -61,11 +63,12 @@ export const GestryLogoSvg: React.FC<{ size?: number }> = ({ size = 120 }) => (
 
 export const AnimatedEyes: React.FC<{
   mode: EyeMode;
+  eyeStyle?: EyeStyleId;
   width?: number;
   height?: number;
   gazeX?: number;
   gazeY?: number;
-}> = ({ mode, width = 76, height = 32, gazeX = 0, gazeY = 0 }) => {
+}> = ({ mode, eyeStyle = 'neo', width = 76, height = 32, gazeX = 0, gazeY = 0 }) => {
   const frame = useCurrentFrame();
 
   const blinkCycle = frame % 72;
@@ -325,6 +328,22 @@ export const AnimatedEyes: React.FC<{
   }
 
   if (mode === 'music') {
+    if (eyeStyle === 'visor') {
+      return (
+        <svg width={width} height={height} viewBox="0 0 84 36" fill="none">
+          <g transform={`translate(0, ${bob * 0.5})`}>
+            <rect x={7} y={7} width={70} height={22} rx={6} fill="#171715" stroke="#39FF88" strokeWidth={1.8} />
+            <rect x={41} y={11} width={2} height={14} fill="#263329" />
+            <rect x={13} y={13} width={22} height={10} rx={2} fill="#39FF88" />
+            <rect x={49} y={13} width={22} height={10} rx={2} fill="#39FF88" />
+            <rect x={15} y={15} width={18} height={2} rx={1} fill="#FFFFFF" opacity={0.85} />
+            <rect x={51} y={15} width={18} height={2} rx={1} fill="#FFFFFF" opacity={0.85} />
+          </g>
+          <rect x={2} y={28 - eqLeft} width={3} height={eqLeft} rx={1.5} fill="#39FF88" />
+          <rect x={79} y={28 - eqRight} width={3} height={eqRight} rx={1.5} fill="#39FF88" />
+        </svg>
+      );
+    }
     return (
       <svg width={width} height={height} viewBox="0 0 84 36" fill="none">
         <g transform={`translate(0, ${bob * 0.6})`}>
@@ -332,6 +351,12 @@ export const AnimatedEyes: React.FC<{
           <path d="M 48 25 V 15 C 48 8, 70 8, 70 15 V 25 Q 59 18 48 25 Z" fill="#39FF88" />
           <circle cx={19.5} cy={13.5} r={1.6} fill="#FFFFFF" />
           <circle cx={53.5} cy={13.5} r={1.6} fill="#FFFFFF" />
+          {eyeStyle === 'pill' && (
+            <>
+              <rect x={6} y={25} width={6.5} height={3} rx={1.5} fill="#FF8FA3" opacity={0.72} />
+              <rect x={71.5} y={25} width={6.5} height={3} rx={1.5} fill="#FF8FA3" opacity={0.72} />
+            </>
+          )}
         </g>
         <rect x={3} y={28 - eqLeft} width={3} height={eqLeft} rx={1.5} fill="#39FF88" />
         <rect x={78} y={28 - eqRight} width={3} height={eqRight} rx={1.5} fill="#39FF88" />
@@ -339,7 +364,58 @@ export const AnimatedEyes: React.FC<{
     );
   }
 
-  // Idle glowing solid Cozmo/Vector eyes
+  // Idle eyes matching real desktop GestryEyes styles (neo / pill / visor)
+  if (eyeStyle === 'pill') {
+    const h = blinkClosed ? 3 : blinkHalf ? 12 : 28;
+    const y = 4 + (28 - h) / 2;
+    const rx = blinkClosed ? 1.5 : blinkHalf ? 5 : 11;
+    return (
+      <svg width={width} height={height} viewBox="0 0 84 36" fill="none">
+        <g transform={`translate(${gazeX * 5}, ${gazeY * 2.5})`}>
+          <rect x={14} y={y} width={22} height={h} rx={rx} fill="#FFF4DF" />
+          <rect x={48} y={y} width={22} height={h} rx={rx} fill="#FFF4DF" />
+          {!blinkClosed && !blinkHalf && (
+            <>
+              <circle cx={19.5} cy={y + 5} r={1.8} fill="#FFFFFF" />
+              <circle cx={23} cy={y + 9} r={1.1} fill="#FFFFFF" opacity={0.85} />
+              <circle cx={53.5} cy={y + 5} r={1.8} fill="#FFFFFF" />
+              <circle cx={57} cy={y + 9} r={1.1} fill="#FFFFFF" opacity={0.85} />
+            </>
+          )}
+          <rect x={5} y={25} width={7} height={3.5} rx={1.75} fill="#FF8FA3" opacity={0.72} />
+          <rect x={72} y={25} width={7} height={3.5} rx={1.75} fill="#FF8FA3" opacity={0.72} />
+        </g>
+      </svg>
+    );
+  }
+
+  if (eyeStyle === 'visor') {
+    return (
+      <svg width={width} height={height} viewBox="0 0 84 36" fill="none">
+        <g transform={`translate(${gazeX * 5}, ${gazeY * 2.5})`}>
+          <rect x={5} y={7} width={74} height={22} rx={6} fill="#171715" stroke="#66635A" strokeWidth={2} />
+          <rect x={41} y={11} width={2} height={14} fill="#2E2D28" />
+          {blinkClosed ? (
+            <rect x={12} y={17} width={60} height={2.2} rx={1} fill="#D4FF00" opacity={0.85} />
+          ) : blinkHalf ? (
+            <>
+              <rect x={12} y={15.5} width={24} height={5} rx={1.5} fill="#D4FF00" />
+              <rect x={48} y={15.5} width={24} height={5} rx={1.5} fill="#D4FF00" />
+            </>
+          ) : (
+            <>
+              <rect x={12} y={13} width={24} height={10} rx={2} fill="#D4FF00" />
+              <rect x={48} y={13} width={24} height={10} rx={2} fill="#D4FF00" />
+              <rect x={14} y={15} width={20} height={2} rx={1} fill="#FFFFFF" opacity={0.85} />
+              <rect x={50} y={15} width={20} height={2} rx={1} fill="#FFFFFF" opacity={0.85} />
+            </>
+          )}
+        </g>
+      </svg>
+    );
+  }
+
+  // Neo Block default
   const h = blinkClosed ? 3 : blinkHalf ? 9 : 20;
   const y = 8 + (20 - h) / 2;
   const rx = blinkClosed ? 1.5 : blinkHalf ? 2.5 : 5;
@@ -366,6 +442,7 @@ export const TopDynamicIsland: React.FC<{
   headlineColor?: string;
   dotColor?: string;
   eyeMode?: EyeMode;
+  eyeStyle?: EyeStyleId;
   gazeX?: number;
   gazeY?: number;
   width?: number;
@@ -380,6 +457,7 @@ export const TopDynamicIsland: React.FC<{
   headlineColor = COLORS.ink,
   dotColor = COLORS.good,
   eyeMode = 'idle',
+  eyeStyle = 'neo',
   gazeX = 0,
   gazeY = 0,
   width = 520,
@@ -421,7 +499,14 @@ export const TopDynamicIsland: React.FC<{
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, flex: 1 }}>
-          <AnimatedEyes mode={eyeMode} width={66} height={28} gazeX={gazeX} gazeY={gazeY} />
+          <AnimatedEyes
+            mode={eyeMode}
+            eyeStyle={eyeStyle}
+            width={66}
+            height={28}
+            gazeX={gazeX}
+            gazeY={gazeY}
+          />
           {leftAddon}
           {typeof inlineVolume === 'number' ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const SAMPLE_RATE = 44100;
-const DURATION_SEC = 65.0;
+const DURATION_SEC = 70.0;
 const TOTAL_SAMPLES = Math.floor(SAMPLE_RATE * DURATION_SEC);
 const left = new Float32Array(TOTAL_SAMPLES);
 const right = new Float32Array(TOTAL_SAMPLES);
@@ -77,51 +77,46 @@ function addChime(startSec, notes, gain = 0.12, stepSec = 0.075, durSec = 0.19) 
 addChime(0.15, [523.25, 659.25], 0.14, 0.08, 0.24);
 addTick(1.30, 880, 0.10);
 
-// Scene 2: Dynamic Island 2.0 (5s - 14s)
+// Scene 2: Living Standby & Monitor 2x2 (5s - 14s)
 addChime(5.10, [587.33, 783.99], 0.12, 0.08, 0.22);
-addChime(6.20, [659.25, 880.0], 0.11, 0.06, 0.18); // hover expand
-addChime(8.87, [587.33, 783.99, 987.77], 0.12, 0.06, 0.20); // 5-tab open
+addChime(6.20, [659.25, 880.0], 0.11, 0.06, 0.18);
+addChime(8.87, [587.33, 783.99, 987.77], 0.12, 0.06, 0.20);
 
-// Scene 3: OS Eye Expressions Showcase (14s - 25s)
-addChime(14.08, [587.33, 880.0], 0.13, 0.07, 0.22); // Charging
-addTone({ startSec: 15.83, durationSec: 0.22, freqStart: 523.25, freqEnd: 392.0, gain: 0.11 }); // Battery unplug
-addTone({ startSec: 17.67, durationSec: 0.14, freqStart: 440.0, gain: 0.10, type: 'triangle' }); // Battery low
-addTone({ startSec: 17.85, durationSec: 0.22, freqStart: 349.23, gain: 0.10, type: 'triangle' });
-addChime(19.50, [587.33, 783.99, 987.77], 0.12, 0.06, 0.18); // Wi-Fi On
-addTone({ startSec: 21.33, durationSec: 0.14, freqStart: 493.88, gain: 0.11, type: 'triangle' }); // Wi-Fi Off
-addTone({ startSec: 21.48, durationSec: 0.24, freqStart: 329.63, gain: 0.11, type: 'triangle' });
-addChime(23.17, [659.25, 987.77], 0.12, 0.07, 0.20); // TWS Bluetooth
-addTick(24.10, 820, 0.09); // Keyboard Volume
+// Scene 3: 3 Eye Styles + OS Expressions (14s - 24s)
+addTick(14.10, 740, 0.09);
+addTick(15.70, 840, 0.09);
+addChime(17.35, [659.25, 987.77], 0.12, 0.07, 0.20);
+addChime(19.05, [587.33, 880.0], 0.12, 0.07, 0.20);
+addChime(21.60, [659.25, 783.99, 987.77], 0.11, 0.06, 0.18);
 
-// Scene 4: Gestures + Mode Aktivitas (25s - 33s)
-addChime(25.12, [698.46, 880.0], 0.12, 0.07, 0.20);
-[25.95, 26.55, 27.15, 27.75, 28.35].forEach((t, i) => {
+// Scene 4: Gestures + Mode Kuliah (24s - 32s)
+addChime(24.15, [698.46, 880.0], 0.12, 0.07, 0.20);
+[25.0, 25.6, 26.2, 26.8, 27.4].forEach((t, i) => {
   addTick(t, 640 + i * 72, 0.075);
 });
-addChime(29.53, [659.25, 880.0, 1046.5], 0.12, 0.065, 0.22); // Mode Kuliah trigger
+addChime(28.55, [659.25, 880.0, 1046.5], 0.12, 0.065, 0.22);
 
-// Scene 5: Interactive AI Assistant (33s - 42s)
-addTick(33.20, 760, 0.085);
-addChime(34.00, [587.33, 783.99], 0.11, 0.07, 0.18);
-addTick(36.07, 760, 0.085);
-addChime(37.07, [659.25, 880.0], 0.11, 0.07, 0.18);
-addTick(39.00, 760, 0.085);
-addChime(40.00, [587.33, 783.99, 1046.5], 0.12, 0.07, 0.22);
+// Scene 5: Capture Area + OCR Offline + 20-20-20 & Hydration (32s - 43s)
+addTick(32.35, 860, 0.095);
+addChime(33.85, [698.46, 1046.5], 0.12, 0.07, 0.22); // Capture saved
+addTick(35.80, 920, 0.10);
+addChime(37.50, [659.25, 987.77], 0.12, 0.07, 0.22); // OCR copied
+addChime(39.25, [783.99, 1046.5], 0.12, 0.08, 0.26); // Eye break bell
+addChime(41.30, [587.33, 783.99, 987.77], 0.11, 0.07, 0.22); // Hydration
 
-// Scene 6: Drop Shelf 2.0 + 4 Daily Tools & Timer (42s - 51s)
-addTone({ startSec: 42.35, durationSec: 0.24, freqStart: 520, freqEnd: 680, gain: 0.12 });
-addChime(43.73, [698.46, 1046.5], 0.13, 0.07, 0.24); // Shelf saved
-addTick(44.87, 920, 0.10); // Copy 1-klik
-addTick(46.50, 780, 0.09); // Tools grid
-addChime(47.67, [659.25, 987.77], 0.12, 0.06, 0.20); // Screen Color Picker copied
-addChime(48.50, [783.99, 1046.5], 0.12, 0.08, 0.25); // Reminder alert
+// Scene 6: AI Spotlight + Ask Clipboard/OCR + System Utils (43s - 54s)
+addTick(43.35, 760, 0.09);
+addChime(44.90, [587.33, 783.99], 0.11, 0.07, 0.18);
+addChime(45.95, [659.25, 880.0], 0.11, 0.07, 0.18);
+addTick(49.10, 760, 0.085);
+addChime(50.25, [587.33, 783.99, 1046.5], 0.12, 0.07, 0.22); // Task Manager opened
 
-// Scene 7: Peek Guard + Local Privacy (51s - 59s)
-addTone({ startSec: 52.13, durationSec: 0.14, freqStart: 587.33, gain: 0.11, type: 'triangle' });
-addTone({ startSec: 52.27, durationSec: 0.24, freqStart: 440.0, gain: 0.11, type: 'triangle' });
+// Scene 7: Peek Guard + 100% Local + 4-Tab + Backup (54s - 63s)
+addTone({ startSec: 54.60, durationSec: 0.14, freqStart: 587.33, gain: 0.11, type: 'triangle' });
+addTone({ startSec: 54.75, durationSec: 0.24, freqStart: 440.0, gain: 0.11, type: 'triangle' });
 [392.0, 493.88, 587.33].forEach((f, idx) => {
   addTone({
-    startSec: 55.50 + idx * 0.03,
+    startSec: 58.30 + idx * 0.03,
     durationSec: 0.55,
     freqStart: f,
     gain: 0.085,
@@ -130,11 +125,11 @@ addTone({ startSec: 52.27, durationSec: 0.24, freqStart: 440.0, gain: 0.11, type
   });
 });
 
-// Scene 8: Closing (59s - 65s)
-addTick(59.27, 720, 0.085);
-addTick(59.57, 820, 0.085);
-addTick(59.87, 920, 0.085);
-addChime(60.60, [523.25, 659.25, 783.99, 1046.5], 0.11, 0.09, 0.48);
+// Scene 8: Closing (63s - 70s)
+addTick(63.30, 720, 0.085);
+addTick(63.60, 820, 0.085);
+addTick(63.90, 920, 0.085);
+addChime(65.00, [523.25, 659.25, 783.99, 1046.5], 0.11, 0.09, 0.50);
 
 // Soft limiter + encode 16-bit PCM WAV
 const numChannels = 2;

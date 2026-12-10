@@ -14,45 +14,58 @@ export const SceneAiAssistant: React.FC = () => {
   const { fps } = useVideoConfig();
 
   const enter = spring({ frame, fps, config: { damping: 16, stiffness: 140 } });
-  const fadeOut = interpolate(frame, [255, 270], [1, 0], {
+  const fadeOut = interpolate(frame, [314, 330], [1, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
 
-  // 3 sequential conversational + tool turns across 270 frames (9.0s)
-  const turn1User = frame >= 6;
-  const turn1Bot = frame >= 30;
-  const turn2User = frame >= 92;
-  const turn2Bot = frame >= 122;
-  const turn3User = frame >= 180;
-  const turn3Bot = frame >= 210;
+  // 330 frames (11.0s):
+  // 0..35: Quick AI Spotlight opened via Alt+Space + OCR Layar -> AI attached
+  // 36..170: Click "Jelaskan" chip -> Groq replies in "Santai" tone
+  // 171..314: Ask "Buka Task Manager" -> launches Windows System Utility directly
+  const ocrAttached = frame >= 12 && frame < 55;
+  const turn1User = frame >= 55;
+  const turn1Bot = frame >= 88;
+  const turn2User = frame >= 182;
+  const turn2Bot = frame >= 216;
 
-  const isThinkingNow =
-    (turn1User && !turn1Bot) ||
-    (turn2User && !turn2Bot) ||
-    (turn3User && !turn3Bot);
+  const isThinkingNow = (turn1User && !turn1Bot) || (turn2User && !turn2Bot);
 
   const headline = isThinkingNow
     ? 'AI SEDANG MEMPROSES...'
-    : turn3Bot
-      ? 'MODE KERJA · 3 APP DIBUKA'
-      : turn2Bot
-        ? 'CUACA JAKARTA · 31°C'
-        : turn1Bot
-          ? 'HASIL HITUNG · 72.000'
-          : 'ASISTEN AI · SIAP';
+    : turn2Bot
+      ? 'TASK MANAGER DIBUKA'
+      : turn1Bot
+        ? 'PENJELASAN ERROR SIAP'
+        : 'ALT+SPACE · QUICK AI SPOTLIGHT';
 
   return (
     <DesktopBackdropGrid>
       <div style={{ width: '100%', height: '100%', opacity: fadeOut }}>
         <TopDynamicIsland
           headline={headline}
-          eyeMode={isThinkingNow ? 'thinking' : turn3Bot || turn2Bot || turn1Bot ? 'happy' : 'idle'}
+          eyeMode={isThinkingNow ? 'thinking' : turn2Bot || turn1Bot ? 'happy' : 'idle'}
           width={580}
           scale={1.15}
-          borderColor={turn3Bot ? COLORS.good : COLORS.volt}
-          headlineColor={turn3Bot ? COLORS.good : COLORS.volt}
+          borderColor={turn2Bot ? COLORS.good : COLORS.volt}
+          headlineColor={turn2Bot ? COLORS.good : COLORS.volt}
           dotColor={isThinkingNow ? COLORS.volt : COLORS.good}
+          rightControls={
+            <span
+              style={{
+                padding: '4px 10px',
+                borderRadius: 4,
+                border: `1px solid ${COLORS.volt}`,
+                backgroundColor: '#171712',
+                fontFamily: FONT_MONO,
+                fontSize: 12,
+                fontWeight: 800,
+                color: COLORS.volt,
+              }}
+            >
+              Alt+Space
+            </span>
+          }
         />
 
         <div
@@ -63,201 +76,184 @@ export const SceneAiAssistant: React.FC = () => {
             right: 110,
             bottom: 70,
             display: 'grid',
-            gridTemplateColumns: '1.2fr 0.95fr',
+            gridTemplateColumns: '1.22fr 0.92fr',
             gap: 44,
             alignItems: 'center',
             opacity: enter,
           }}
         >
-          {/* Left: Interactive Dual-Mode AI Chat Window */}
+          {/* Left: Authentic v0.4.0 AiAssistantView */}
           <div
             style={{
-              height: 670,
+              height: 700,
               borderRadius: 10,
               border: `3px solid ${COLORS.chalk}`,
               backgroundColor: COLORS.bgCard,
               boxShadow: '10px 10px 0px #000000',
-              padding: 28,
+              padding: 24,
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
-              gap: 18,
+              gap: 14,
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontFamily: FONT_MONO, fontSize: 15, fontWeight: 800, color: COLORS.volt }}>
-                ASISTEN AI · CHAT &amp; AKSI OS
+            {/* Header with Tone Switcher matching AiAssistantView.tsx */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+              <span style={{ fontFamily: FONT_MONO, fontSize: 14, fontWeight: 800, color: COLORS.volt }}>
+                CHAT &amp; PERINTAH CEPAT
               </span>
-              <span
-                style={{
-                  fontFamily: FONT_MONO,
-                  fontSize: 12,
-                  fontWeight: 800,
-                  padding: '4px 10px',
-                  borderRadius: 4,
-                  backgroundColor: '#10291B',
-                  border: `1px solid ${COLORS.good}`,
-                  color: COLORS.good,
-                }}
-              >
-                GEMINI + OFFLINE TOOLS
-              </span>
+              <div style={{ display: 'flex', gap: 4, padding: 3, borderRadius: 6, border: `1px solid ${COLORS.borderMuted}`, backgroundColor: '#0B0B0A', fontSize: 12, fontWeight: 800 }}>
+                {['Santai', 'Ringkas', 'Profesional'].map((tone, i) => (
+                  <span
+                    key={tone}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: 4,
+                      backgroundColor: i === 0 ? COLORS.volt : 'transparent',
+                      color: i === 0 ? '#0B0B0A' : COLORS.muted,
+                    }}
+                  >
+                    {tone}
+                  </span>
+                ))}
+              </div>
             </div>
 
+            {/* Chat history */}
             <div
               style={{
                 flex: 1,
                 borderRadius: 8,
                 border: `2px solid ${COLORS.borderMuted}`,
                 backgroundColor: '#0B0B0A',
-                padding: 20,
+                padding: 18,
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 14,
+                gap: 12,
                 overflow: 'hidden',
               }}
             >
               {turn1User && (
-                <div style={{ alignSelf: 'flex-end', maxWidth: '75%', padding: '10px 16px', borderRadius: 8, backgroundColor: COLORS.volt, color: '#0B0B0A', fontSize: 18, fontWeight: 800 }}>
-                  15% dari 480rb
+                <div style={{ alignSelf: 'flex-end', maxWidth: '82%', padding: '10px 14px', borderRadius: 8, backgroundColor: COLORS.volt, color: '#0B0B0A', fontSize: 15, fontWeight: 800 }}>
+                  Jelaskan isi teks OCR Layar ini: "Error TS2339: soundFeedback..."
                 </div>
               )}
               {turn1Bot && (
-                <div style={{ alignSelf: 'flex-start', maxWidth: '82%', padding: '12px 16px', borderRadius: 8, backgroundColor: COLORS.bgCard, border: `1.5px solid ${COLORS.borderSubtle}` }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, fontFamily: FONT_MONO, fontSize: 11, fontWeight: 800, color: COLORS.volt, marginBottom: 4 }}>
-                    <span>OFFLINE KALKULATOR</span>
+                <div style={{ alignSelf: 'flex-start', maxWidth: '88%', padding: '12px 16px', borderRadius: 8, backgroundColor: COLORS.bgCard, border: `1.5px solid ${COLORS.borderSubtle}` }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontFamily: FONT_MONO, fontSize: 11, fontWeight: 800, color: COLORS.volt, marginBottom: 4 }}>
+                    <span>GROQ · GAYA SANTAI</span>
                     <span style={{ color: COLORS.muted }}>Salin</span>
                   </div>
-                  <div style={{ fontSize: 18, fontWeight: 700, color: COLORS.ink }}>
-                    15% × 480.000 = <strong style={{ color: COLORS.good }}>72.000</strong>
+                  <div style={{ fontSize: 15, fontWeight: 600, color: COLORS.ink, lineHeight: 1.4 }}>
+                    Properti <code style={{ color: COLORS.volt }}>soundFeedback</code> belum ada di interface <code style={{ color: COLORS.volt }}>UserSettings</code>—ganti ke <code style={{ color: COLORS.good }}>soundEnabled</code> ya!
                   </div>
                 </div>
               )}
 
               {turn2User && (
-                <div style={{ alignSelf: 'flex-end', maxWidth: '75%', padding: '10px 16px', borderRadius: 8, backgroundColor: COLORS.volt, color: '#0B0B0A', fontSize: 18, fontWeight: 800 }}>
-                  Cuaca Jakarta hari ini
+                <div style={{ alignSelf: 'flex-end', maxWidth: '75%', padding: '10px 14px', borderRadius: 8, backgroundColor: COLORS.volt, color: '#0B0B0A', fontSize: 15, fontWeight: 800 }}>
+                  Buka Task Manager dong
                 </div>
               )}
               {turn2Bot && (
-                <div style={{ alignSelf: 'flex-start', maxWidth: '86%', padding: '12px 16px', borderRadius: 8, backgroundColor: COLORS.bgCard, border: `1.5px solid ${COLORS.borderSubtle}` }}>
+                <div style={{ alignSelf: 'flex-start', maxWidth: '86%', padding: '12px 16px', borderRadius: 8, backgroundColor: COLORS.bgCard, border: `1.5px solid ${COLORS.good}` }}>
                   <div style={{ fontFamily: FONT_MONO, fontSize: 11, fontWeight: 800, color: COLORS.volt, marginBottom: 4 }}>
-                    TOOL · OPEN-METEO LIVE
+                    GROQ · UTILITAS WINDOWS
                   </div>
-                  <div style={{ fontSize: 18, fontWeight: 700, color: COLORS.ink }}>
-                    Jakarta: 31°C · Cerah Berawan · Angin 11 km/j
+                  <div style={{ fontSize: 15, fontWeight: 700, color: COLORS.ink, marginBottom: 8 }}>
+                    Siap, saya buka Task Manager sekarang.
                   </div>
+                  <span style={{ padding: '4px 10px', borderRadius: 4, backgroundColor: '#10291B', border: `1px solid ${COLORS.good}`, color: COLORS.good, fontFamily: FONT_MONO, fontSize: 12, fontWeight: 800 }}>
+                    ✓ Buka aplikasi Task Manager
+                  </span>
                 </div>
               )}
+            </div>
 
-              {turn3User && (
-                <div style={{ alignSelf: 'flex-end', maxWidth: '75%', padding: '10px 16px', borderRadius: 8, backgroundColor: COLORS.volt, color: '#0B0B0A', fontSize: 18, fontWeight: 800 }}>
-                  Aktifkan Mode Kerja
-                </div>
-              )}
-              {turn3Bot && (
-                <div style={{ alignSelf: 'flex-start', maxWidth: '88%', padding: '12px 16px', borderRadius: 8, backgroundColor: COLORS.bgCard, border: `1.5px solid ${COLORS.good}` }}>
-                  <div style={{ fontFamily: FONT_MONO, fontSize: 11, fontWeight: 800, color: COLORS.volt, marginBottom: 4 }}>
-                    GEMINI · AKSI DESKTOP
+            {/* Attachment toolbar + Context preview card */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <span style={{ padding: '6px 12px', borderRadius: 6, border: `1.5px solid ${COLORS.borderSubtle}`, backgroundColor: '#141412', fontSize: 13, fontWeight: 700, color: COLORS.ink }}>
+                  Sisipkan Clipboard
+                </span>
+                <span style={{ padding: '6px 12px', borderRadius: 6, border: `1.5px solid ${ocrAttached ? COLORS.volt : COLORS.borderSubtle}`, backgroundColor: '#141412', fontSize: 13, fontWeight: 700, color: ocrAttached ? COLORS.volt : COLORS.ink }}>
+                  OCR Layar → AI
+                </span>
+              </div>
+
+              {ocrAttached && (
+                <div style={{ padding: 12, borderRadius: 8, border: `1.5px solid ${COLORS.volt}`, backgroundColor: '#12120F', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <div style={{ fontFamily: FONT_MONO, fontSize: 11, fontWeight: 800, color: COLORS.volt }}>
+                    LAMPIRAN OCR LAYAR · 64 KARAKTER
                   </div>
-                  <div style={{ fontSize: 17, fontWeight: 700, color: COLORS.ink, marginBottom: 8 }}>
-                    Siap! Membuka aplikasi Mode Kerja sekarang.
-                  </div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontFamily: FONT_MONO, fontSize: 12, fontWeight: 800 }}>
-                    {['✓ Chrome', '✓ Spotify', '✓ Timer 25m'].map((tag) => (
-                      <span key={tag} style={{ padding: '4px 10px', borderRadius: 4, backgroundColor: '#10291B', border: `1px solid ${COLORS.good}`, color: COLORS.good }}>
-                        {tag}
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', fontSize: 12, fontWeight: 800 }}>
+                    {['Jelaskan', 'Terjemahkan ID', 'Rangkum', 'Perbaiki / Solusi'].map((qa, idx) => (
+                      <span
+                        key={qa}
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: 5,
+                          border: `1.5px solid ${idx === 0 ? COLORS.volt : COLORS.borderSubtle}`,
+                          backgroundColor: idx === 0 ? COLORS.volt : '#0B0B0A',
+                          color: idx === 0 ? '#0B0B0A' : COLORS.ink,
+                        }}
+                      >
+                        {qa}
                       </span>
                     ))}
                   </div>
                 </div>
               )}
             </div>
-
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-                padding: '12px 16px',
-                borderRadius: 6,
-                border: `2px solid ${COLORS.borderSubtle}`,
-                backgroundColor: '#0B0B0A',
-              }}
-            >
-              <span style={{ fontSize: 16, color: COLORS.muted }}>
-                Tanya AI, hitung diskon, cek cuaca, atau buka app Windows...
-              </span>
-              <span
-                style={{
-                  padding: '8px 18px',
-                  borderRadius: 5,
-                  backgroundColor: COLORS.volt,
-                  color: '#0B0B0A',
-                  fontSize: 14,
-                  fontWeight: 900,
-                }}
-              >
-                Kirim
-              </span>
-            </div>
           </div>
 
-          {/* Right: Editorial Explanation + Provider Chips */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+          {/* Right: Spotlight Shortcuts & Windows Utilities */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
             <div>
-              <SceneBadge step="04" title="ASISTEN AI INTERAKTIF DUA-MODE" />
-              <h2
-                style={{
-                  marginTop: 20,
-                  marginBottom: 14,
-                  fontFamily: FONT_SANS,
-                  fontSize: 52,
-                  fontWeight: 900,
-                  lineHeight: 1.05,
-                  letterSpacing: '-0.025em',
-                }}
-              >
-                NGOBROL, HITUNG CEPAT &amp; EKSEKUSI TUGAS.
+              <SceneBadge step="05" title="AI SPOTLIGHT & UTILITAS WINDOWS" />
+              <h2 style={{ marginTop: 18, marginBottom: 12, fontFamily: FONT_SANS, fontSize: 48, fontWeight: 900, lineHeight: 1.05, letterSpacing: '-0.025em' }}>
+                TANYA CLIPBOARD / OCR &amp; BUKA APP APA SAJA.
               </h2>
-              <p style={{ margin: 0, fontSize: 22, color: COLORS.muted, lineHeight: 1.45 }}>
-                Kalkulator diskon/unit presisi dan cuaca Open-Meteo berjalan instan tanpa setup,
-                lengkap dengan chat AI multi-turn via API Key lokalmu.
+              <p style={{ margin: 0, fontSize: 20, color: COLORS.muted, lineHeight: 1.45 }}>
+                Tekan <strong style={{ color: COLORS.volt }}>Alt+Space</strong> dari layar mana pun untuk Quick AI,
+                sisipkan teks Clipboard atau OCR dalam 1 klik, lalu pilih gaya bicara favoritmu.
               </p>
             </div>
 
-            <div
-              style={{
-                padding: 24,
-                borderRadius: 8,
-                border: `2px solid ${COLORS.borderSubtle}`,
-                backgroundColor: COLORS.bgCard,
-                boxShadow: '6px 6px 0px #000000',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 14,
-              }}
-            >
-              <div style={{ fontFamily: FONT_MONO, fontSize: 13, fontWeight: 800, color: COLORS.volt }}>
-                DUKUNGAN PROVIDER (BYOK + OFFLINE)
+            <div style={{ padding: 20, borderRadius: 8, border: `2px solid ${COLORS.borderSubtle}`, backgroundColor: COLORS.bgCard, boxShadow: '6px 6px 0px #000000', display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ fontFamily: FONT_MONO, fontSize: 12, fontWeight: 800, color: COLORS.volt }}>
+                4 GLOBAL SHORTCUT KUSTOM
               </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, fontFamily: FONT_MONO, fontSize: 14, fontWeight: 800 }}>
-                {['GEMINI FLASH', 'GROQ', 'OPENROUTER', 'OPENAI', 'TOOL OFFLINE'].map((p, i) => (
-                  <span
-                    key={p}
-                    style={{
-                      padding: '8px 14px',
-                      borderRadius: 5,
-                      border: `2px solid ${i === 0 || i === 4 ? COLORS.volt : COLORS.borderSubtle}`,
-                      backgroundColor: i === 0 || i === 4 ? '#1B1E0C' : '#0B0B0A',
-                      color: i === 0 || i === 4 ? COLORS.volt : COLORS.ink,
-                    }}
-                  >
-                    {p}
-                  </span>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontFamily: FONT_MONO, fontSize: 12, fontWeight: 800 }}>
+                {[
+                  { k: 'Alt+G', v: 'Toggle Island' },
+                  { k: 'Alt+Shift+S', v: 'Capture Area' },
+                  { k: 'Alt+Shift+O', v: 'OCR Teks Layar' },
+                  { k: 'Alt+Space', v: 'Quick AI Spotlight' },
+                ].map((s) => (
+                  <div key={s.k} style={{ padding: '8px 10px', borderRadius: 5, border: `1px solid ${COLORS.borderMuted}`, backgroundColor: '#0B0B0A', display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                    <span style={{ color: COLORS.ink }}>{s.v}</span>
+                    <span style={{ color: COLORS.volt }}>{s.k}</span>
+                  </div>
                 ))}
               </div>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontFamily: FONT_MONO, fontSize: 13, fontWeight: 800 }}>
+              {['GEMINI', 'GROQ', 'OPENROUTER', 'OPENAI', 'TASK MANAGER', 'SETTINGS'].map((p, i) => (
+                <span
+                  key={p}
+                  style={{
+                    padding: '7px 12px',
+                    borderRadius: 5,
+                    border: `1.5px solid ${i <= 1 ? COLORS.volt : COLORS.borderSubtle}`,
+                    backgroundColor: i <= 1 ? '#1B1E0C' : COLORS.bgCard,
+                    color: i <= 1 ? COLORS.volt : COLORS.ink,
+                  }}
+                >
+                  {p}
+                </span>
+              ))}
             </div>
           </div>
         </div>

@@ -20,26 +20,29 @@ export const SceneClosing: React.FC = () => {
     config: { damping: 14, stiffness: 140 },
   });
 
-  const fadeOut = interpolate(frame, [164, 180], [1, 0], {
+  const fadeOut = interpolate(frame, [192, 210], [1, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
 
   const advantages = [
-    { label: '100% Kamera Lokal', delay: 8 },
-    { label: 'Asisten AI + 4 Tools Harian', delay: 17 },
-    { label: 'Ringan 2.37 MB (Tauri v2)', delay: 26 },
+    { label: '100% Kamera & OCR Lokal', delay: 8 },
+    { label: 'AI Spotlight + Global Shortcuts', delay: 17 },
+    { label: 'Ringan 2.44 MB (Tauri v2)', delay: 26 },
   ];
+
+  const closingStyle = frame >= 105 ? 'pill' : 'visor';
 
   return (
     <DesktopBackdropGrid>
       <div style={{ width: '100%', height: '100%', opacity: fadeOut }}>
         <TopDynamicIsland
           headline="SIAP MENEMANI"
-          eyeMode="happy"
+          eyeMode="idle"
+          eyeStyle={closingStyle}
           width={520}
           scale={1.15}
-          borderColor={COLORS.chalk}
+          borderColor={COLORS.volt}
           dotColor={COLORS.good}
         />
 
@@ -137,7 +140,7 @@ export const SceneClosing: React.FC = () => {
                 fontWeight: 800,
               }}
             >
-              v0.2.0 (BETA) · OPEN SOURCE
+              v0.4.0 (BETA) · OPEN SOURCE
             </span>
           </div>
 

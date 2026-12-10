@@ -222,15 +222,19 @@ export class GestureRecognizer {
     const inCooldown = now - this.lastTriggeredAt < COOLDOWN_MS;
 
     // 1. Pinch-and-Drag vertical slider for smooth volume control (locked when Air Gesture is OFF)
+    // Accepts both natural pinch poses: other 3 fingers open (👌) OR curled (🤏),
+    // while rejecting clenched fists (index folded completely into palm) and face/eating zones.
     const thumbTip = handLandmarks[4];
+    const indexMcp = handLandmarks[5];
     const indexTip = handLandmarks[8];
-    const middleCurled = isFingerCurled(handLandmarks, 12, 10, 9);
+    const indexExtendedFromPalm = dist2D(indexTip, wrist) > dist2D(indexMcp, wrist) * 1.15;
     const isPinching =
       options.airGestureEnabled &&
       options.pinchVolumeEnabled &&
       palmSize >= MIN_PALM_SCALE &&
-      dist2D(thumbTip, indexTip) < palmSize * 0.42 &&
-      middleCurled;
+      !isInEatingOrFaceZone(palm, options.primaryFace) &&
+      indexExtendedFromPalm &&
+      dist2D(thumbTip, indexTip) < palmSize * 0.36;
 
     if (isPinching) {
       const pinchY = (thumbTip.y + indexTip.y) / 2;

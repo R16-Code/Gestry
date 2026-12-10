@@ -22,27 +22,27 @@ export const GestryDemoVideo: React.FC = () => {
         <SceneMediaNotch />
       </Sequence>
 
-      <Sequence from={420} durationInFrames={330}>
+      <Sequence from={420} durationInFrames={300}>
         <SceneEyeExpressions />
       </Sequence>
 
-      <Sequence from={750} durationInFrames={240}>
+      <Sequence from={720} durationInFrames={240}>
         <SceneGestures />
       </Sequence>
 
-      <Sequence from={990} durationInFrames={270}>
-        <SceneAiAssistant />
-      </Sequence>
-
-      <Sequence from={1260} durationInFrames={270}>
+      <Sequence from={960} durationInFrames={330}>
         <SceneTimerShelf />
       </Sequence>
 
-      <Sequence from={1530} durationInFrames={240}>
+      <Sequence from={1290} durationInFrames={330}>
+        <SceneAiAssistant />
+      </Sequence>
+
+      <Sequence from={1620} durationInFrames={270}>
         <ScenePrivacyLight />
       </Sequence>
 
-      <Sequence from={1770} durationInFrames={180}>
+      <Sequence from={1890} durationInFrames={210}>
         <SceneClosing />
       </Sequence>
     </AbsoluteFill>

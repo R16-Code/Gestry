@@ -75,7 +75,7 @@ export const SceneGestures: React.FC = () => {
       : 'MENDETEKSI GESTUR...';
 
   const gesturesList = [
-    { pose: 'JEPIT NAIK-TURUN', action: 'Volume Speaker Windows (Halus)', delay: 14 },
+    { pose: 'JEPIT NAIK-TURUN (👌 / 🤏)', action: 'Volume Speaker Halus (Anti-Kepalan)', delay: 14 },
     { pose: 'TELAPAK & GESER', action: 'Play/Pause, Next, Previous, Scroll', delay: 34 },
     { pose: '1 JARI · KUSTOM', action: 'Jalankan: Mode Kuliah (3 App)', delay: 54 },
     { pose: '2 JARI · WAKE', action: 'Nyalakan / Matikan Gestur (Lock Volume)', delay: 74 },

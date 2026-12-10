@@ -12,28 +12,31 @@ export const ScenePrivacyLight: React.FC = () => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
-  const isArchitecturePhase = frame >= 135;
-  const peekDetected = frame >= 18 && frame < 135;
-  const curtainOpen = frame >= 34 && frame < 135;
+  // 270 frames (9.0s):
+  // 0..124: Peek Guard 2-face local detector + curtain
+  // 125..270: v0.4.0 Privacy, WebView2 CPU optimization, 4-Tab Settings, Riwayat & Backup .json
+  const isArchitecturePhase = frame >= 125;
+  const peekDetected = frame >= 16 && frame < 125;
+  const curtainOpen = frame >= 32 && frame < 125;
 
   const curtainAlpha = curtainOpen
-    ? interpolate(frame, [34, 46, 122, 135], [0, 0.96, 0.96, 0], {
+    ? interpolate(frame, [32, 44, 112, 125], [0, 0.96, 0.96, 0], {
         extrapolateLeft: 'clamp',
         extrapolateRight: 'clamp',
       })
     : 0;
 
   const modeStrength = isArchitecturePhase
-    ? spring({ frame: frame - 135, fps, config: { damping: 18, stiffness: 120 } })
+    ? spring({ frame: frame - 125, fps, config: { damping: 18, stiffness: 120 } })
     : 0;
 
-  const fadeOut = interpolate(frame, [224, 240], [1, 0], {
+  const fadeOut = interpolate(frame, [254, 270], [1, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
 
   const notchHeadline = isArchitecturePhase
-    ? '100% LOKAL · ONBOARDING SIAP'
+    ? '100% LOKAL · HEMAT CPU & BACKUP .JSON'
     : peekDetected
       ? 'ADA ORANG MENGINTIP!'
       : 'PEEK GUARD AKTIF';
@@ -84,57 +87,15 @@ export const ScenePrivacyLight: React.FC = () => {
                 </span>
               </div>
 
-              <div
-                style={{
-                  position: 'absolute',
-                  left: 70,
-                  top: 130,
-                  width: 190,
-                  height: 230,
-                  border: `3px solid ${COLORS.good}`,
-                }}
-              >
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: -26,
-                    left: -3,
-                    padding: '2px 8px',
-                    backgroundColor: COLORS.good,
-                    color: '#0B0B0A',
-                    fontFamily: FONT_MONO,
-                    fontSize: 12,
-                    fontWeight: 900,
-                  }}
-                >
+              <div style={{ position: 'absolute', left: 70, top: 130, width: 190, height: 230, border: `3px solid ${COLORS.good}` }}>
+                <div style={{ position: 'absolute', top: -26, left: -3, padding: '2px 8px', backgroundColor: COLORS.good, color: '#0B0B0A', fontFamily: FONT_MONO, fontSize: 12, fontWeight: 900 }}>
                   UTAMA
                 </div>
               </div>
 
               {peekDetected && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    right: 70,
-                    top: 100,
-                    width: 170,
-                    height: 205,
-                    border: `4px solid ${COLORS.danger}`,
-                  }}
-                >
-                  <div
-                    style={{
-                      position: 'absolute',
-                      top: -28,
-                      left: -4,
-                      padding: '2px 8px',
-                      backgroundColor: COLORS.danger,
-                      color: '#0B0B0A',
-                      fontFamily: FONT_MONO,
-                      fontSize: 12,
-                      fontWeight: 900,
-                    }}
-                  >
+                <div style={{ position: 'absolute', right: 70, top: 100, width: 170, height: 205, border: `4px solid ${COLORS.danger}` }}>
+                  <div style={{ position: 'absolute', top: -28, left: -4, padding: '2px 8px', backgroundColor: COLORS.danger, color: '#0B0B0A', fontFamily: FONT_MONO, fontSize: 12, fontWeight: 900 }}>
                     PENGINTIP
                   </div>
                 </div>
@@ -143,15 +104,7 @@ export const ScenePrivacyLight: React.FC = () => {
 
             <div>
               <SceneBadge step="06" title="PEEK GUARD ANTI-INTIP" />
-              <h2
-                style={{
-                  marginTop: 22,
-                  marginBottom: 14,
-                  fontSize: 54,
-                  fontWeight: 900,
-                  lineHeight: 1.05,
-                }}
-              >
+              <h2 style={{ marginTop: 22, marginBottom: 14, fontSize: 54, fontWeight: 900, lineHeight: 1.05 }}>
                 OTOMATIS TUTUP LAYAR SAAT ADA YANG MENGINTIP.
               </h2>
               <p style={{ margin: 0, fontSize: 22, color: COLORS.muted, lineHeight: 1.45 }}>
@@ -178,18 +131,7 @@ export const ScenePrivacyLight: React.FC = () => {
               opacity: curtainAlpha,
             }}
           >
-            <div
-              style={{
-                padding: '10px 20px',
-                borderRadius: 6,
-                border: `2px solid ${COLORS.danger}`,
-                backgroundColor: '#2E1510',
-                color: COLORS.danger,
-                fontFamily: FONT_MONO,
-                fontSize: 20,
-                fontWeight: 900,
-              }}
-            >
+            <div style={{ padding: '10px 20px', borderRadius: 6, border: `2px solid ${COLORS.danger}`, backgroundColor: '#2E1510', color: COLORS.danger, fontFamily: FONT_MONO, fontSize: 20, fontWeight: 900 }}>
               PEEK GUARD AKTIF · TERDETEKSI 2 WAJAH
             </div>
             <div style={{ fontSize: 64, fontWeight: 900, letterSpacing: '-0.03em' }}>
@@ -207,48 +149,40 @@ export const ScenePrivacyLight: React.FC = () => {
               flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              padding: '0 130px',
+              padding: '0 120px',
               textAlign: 'center',
               opacity: modeStrength,
               transform: `translateY(${interpolate(modeStrength, [0, 1], [18, 0])}px)`,
             }}
           >
-            <SceneBadge step="06" title="PRIVASI TOTAL & SIAP HARIAN" />
-            <h2
-              style={{
-                marginTop: 24,
-                marginBottom: 14,
-                fontSize: 58,
-                fontWeight: 900,
-                lineHeight: 1.05,
-                letterSpacing: '-0.025em',
-              }}
-            >
-              KAMERA TIDAK PERNAH KELUAR DARI LAPTOP.
+            <SceneBadge step="06" title="100% LOKAL, HEMAT CPU & TERSTRUKTUR" />
+            <h2 style={{ marginTop: 24, marginBottom: 14, fontSize: 56, fontWeight: 900, lineHeight: 1.05, letterSpacing: '-0.025em' }}>
+              RINGAN DI LATAR BELAKANG, TANPA SERVER PELACAK.
             </h2>
-            <p style={{ margin: 0, fontSize: 23, color: COLORS.muted, maxWidth: 920, lineHeight: 1.45 }}>
-              Pemrosesan MediaPipe berjalan 100% lokal—lengkap dengan Onboarding 3 langkah,
-              Single-Instance protection, dan Auto-Start di System Tray Windows.
+            <p style={{ margin: 0, fontSize: 22, color: COLORS.muted, maxWidth: 960, lineHeight: 1.45 }}>
+              Tanpa login akun, tanpa unggah video atau daftar aplikasi—dilengkapi Dashboard 4-tab
+              Pengaturan, menu Riwayat, dan Backup `.json`.
             </p>
             <div
               style={{
                 marginTop: 32,
                 display: 'grid',
-                gridTemplateColumns: 'repeat(3, 1fr)',
-                gap: 18,
+                gridTemplateColumns: 'repeat(4, 1fr)',
+                gap: 16,
                 width: '100%',
-                maxWidth: 1140,
+                maxWidth: 1280,
               }}
             >
               {[
-                { label: '01 · ZERO UPLOAD', detail: 'Deteksi Wajah & Tangan Offline', color: COLORS.good },
-                { label: '02 · SINGLE-INSTANCE', detail: 'Fokus Otomatis + Tray Stabil', color: COLORS.volt },
-                { label: '03 · ONBOARDING 3 LANGKAH', detail: 'Siap Pakai Kurang dari 1 Menit', color: COLORS.ink },
+                { label: '01 · KAMERA & OCR LOKAL', detail: 'Zero Upload MediaPipe & WinRT OCR', color: COLORS.good },
+                { label: '02 · HEMAT CPU WEBVIEW2', detail: 'Adaptive FPS + Standby Zero-Repaint', color: COLORS.volt },
+                { label: '03 · 4 TAB + RIWAYAT', detail: 'Pengaturan Rapi & Log Aktivitas Harian', color: COLORS.ink },
+                { label: '04 · BACKUP .JSON', detail: 'Export & Import Mode dan Preferensi', color: COLORS.good },
               ].map((item) => (
                 <div
                   key={item.label}
                   style={{
-                    padding: '20px 22px',
+                    padding: '20px 18px',
                     borderRadius: 8,
                     border: `2px solid ${COLORS.borderSubtle}`,
                     backgroundColor: COLORS.bgCard,
@@ -256,10 +190,10 @@ export const ScenePrivacyLight: React.FC = () => {
                     textAlign: 'left',
                   }}
                 >
-                  <div style={{ fontFamily: FONT_MONO, fontSize: 14, fontWeight: 800, color: item.color }}>
+                  <div style={{ fontFamily: FONT_MONO, fontSize: 13, fontWeight: 800, color: item.color }}>
                     {item.label}
                   </div>
-                  <div style={{ marginTop: 8, fontSize: 18, fontWeight: 700, color: COLORS.ink }}>
+                  <div style={{ marginTop: 8, fontSize: 16, fontWeight: 700, color: COLORS.ink, lineHeight: 1.35 }}>
                     {item.detail}
                   </div>
                 </div>

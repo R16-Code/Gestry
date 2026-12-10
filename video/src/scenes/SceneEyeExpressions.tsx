@@ -9,87 +9,47 @@ import {
   SceneBadge,
   TopDynamicIsland,
   type EyeMode,
+  type EyeStyleId,
 } from '../components/NotchVisuals';
 
-interface EyeEventStep {
+const STYLE_CHOICES: {
+  id: EyeStyleId;
+  label: string;
+  hint: string;
+  desc: string;
+}[] = [
+  {
+    id: 'neo',
+    label: 'Neo Block',
+    hint: 'Kotak tegas',
+    desc: 'Siluet persegi ivory klasik dengan kilau sudut khas Gestry.',
+  },
+  {
+    id: 'pill',
+    label: 'Soft Pill',
+    hint: 'Kapsul lembut',
+    desc: 'Mata oval warm cream dengan rona pipi lembut yang ramah.',
+  },
+  {
+    id: 'visor',
+    label: 'Cyber Visor',
+    hint: 'Visor neon',
+    desc: 'Bingkai visor gelap menyatu dengan bar HUD neon warna aksen.',
+  },
+];
+
+const EYE_EVENTS: {
   id: string;
-  start: number;
-  end: number;
   eyeMode: EyeMode;
   title: string;
   notchText: string;
-  desc: string;
   accent: string;
   bgTint: string;
-}
-
-const EYE_EVENTS: EyeEventStep[] = [
-  {
-    id: 'charging',
-    start: 0,
-    end: 54,
-    eyeMode: 'charging',
-    title: 'Colok Charger',
-    notchText: 'CHARGER TERSAMBUNG · 85%',
-    desc: 'Mata melengkung ceria ditemani kilat hijau saat adaptor tersambung.',
-    accent: COLORS.volt,
-    bgTint: '#1B1E0C',
-  },
-  {
-    id: 'battery_unplug',
-    start: 55,
-    end: 109,
-    eyeMode: 'battery_unplug',
-    title: 'Cabut Cas & Mode Baterai',
-    notchText: 'MODE BATERAI · 78%',
-    desc: 'Alis miring cemas berwarna amber menandai laptop beralih ke baterai.',
-    accent: COLORS.warn,
-    bgTint: '#251D0A',
-  },
-  {
-    id: 'battery_low',
-    start: 110,
-    end: 164,
-    eyeMode: 'battery_low',
-    title: 'Baterai Rendah',
-    notchText: 'BATERAI RENDAH · 15%',
-    desc: 'Mata menyipit lemas dengan indikator merah berkedip saat daya kritis.',
-    accent: COLORS.danger,
-    bgTint: '#2A120E',
-  },
-  {
-    id: 'wifi_on',
-    start: 165,
-    end: 219,
-    eyeMode: 'wifi_on',
-    title: 'Wi-Fi Tersambung',
-    notchText: 'WI-FI · WIFI-KANTOR',
-    desc: 'Gelombang sinyal berdenyut di atas mata hijau ketika jaringan terhubung.',
-    accent: COLORS.good,
-    bgTint: '#102419',
-  },
-  {
-    id: 'wifi_off',
-    start: 220,
-    end: 274,
-    eyeMode: 'wifi_off',
-    title: 'Wi-Fi Terputus',
-    notchText: 'WI-FI TERPUTUS',
-    desc: 'Mata silang (X X) bergetar merah langsung memberi sinyal saat koneksi putus.',
-    accent: COLORS.danger,
-    bgTint: '#2A120E',
-  },
-  {
-    id: 'bluetooth',
-    start: 275,
-    end: 329,
-    eyeMode: 'bluetooth',
-    title: 'TWS Bluetooth & Volume',
-    notchText: 'TWS TERSAMBUNG · AIRPODS',
-    desc: 'Gelombang audio TWS di kiri-kanan mata, plus bar volume inline saat tombol volume ditekan.',
-    accent: COLORS.good,
-    bgTint: '#102419',
-  },
+}[] = [
+  { id: 'charging', eyeMode: 'charging', title: 'Colok Charger', notchText: 'CHARGER TERSAMBUNG · 85%', accent: COLORS.volt, bgTint: '#1B1E0C' },
+  { id: 'wifi_on', eyeMode: 'wifi_on', title: 'Wi-Fi Terhubung', notchText: 'WI-FI · WIFI-KANTOR', accent: COLORS.good, bgTint: '#102419' },
+  { id: 'bluetooth', eyeMode: 'bluetooth', title: 'TWS Bluetooth', notchText: 'TWS TERSAMBUNG · AIRPODS', accent: COLORS.good, bgTint: '#102419' },
+  { id: 'volume', eyeMode: 'volume', title: 'Volume Keyboard', notchText: 'VOLUME 72%', accent: COLORS.volt, bgTint: '#1B1E0C' },
 ];
 
 export const SceneEyeExpressions: React.FC = () => {
@@ -97,34 +57,39 @@ export const SceneEyeExpressions: React.FC = () => {
   const { fps } = useVideoConfig();
 
   const enter = spring({ frame, fps, config: { damping: 16, stiffness: 140 } });
-  const fadeOut = interpolate(frame, [314, 330], [1, 0], {
+  const fadeOut = interpolate(frame, [284, 300], [1, 0], {
     extrapolateLeft: 'clamp',
     extrapolateRight: 'clamp',
   });
 
-  const activeIdx = Math.min(
-    EYE_EVENTS.length - 1,
-    Math.max(0, Math.floor(frame / 55))
-  );
-  const current = EYE_EVENTS[activeIdx];
-  const isVolumeSubPhase = activeIdx === 5 && frame >= 303;
+  // 0..149 (5s): Showcase 3 Eye Styles (50 frames each)
+  // 150..299 (5s): Showcase OS Live Eye Reactions (37 frames each)
+  const isReactionPhase = frame >= 150;
+  const styleIdx = Math.min(2, Math.floor(frame / 50));
+  const activeStyle = STYLE_CHOICES[styleIdx];
+  const reactIdx = Math.min(3, Math.floor(Math.max(0, frame - 150) / 38));
+  const activeReact = EYE_EVENTS[reactIdx];
 
-  const activeEyeMode: EyeMode = isVolumeSubPhase ? 'volume' : current.eyeMode;
-  const activeAccent = isVolumeSubPhase ? COLORS.volt : current.accent;
-  const activeHeadline = isVolumeSubPhase ? 'VOLUME 72%' : current.notchText;
+  const notchEyeMode: EyeMode = isReactionPhase ? activeReact.eyeMode : 'idle';
+  const notchStyle: EyeStyleId = isReactionPhase ? 'neo' : activeStyle.id;
+  const notchAccent = isReactionPhase ? activeReact.accent : COLORS.volt;
+  const notchHeadline = isReactionPhase
+    ? activeReact.notchText
+    : `GAYA MATA · ${activeStyle.label.toUpperCase()}`;
 
   return (
     <DesktopBackdropGrid>
       <div style={{ width: '100%', height: '100%', opacity: fadeOut }}>
         <TopDynamicIsland
-          headline={activeHeadline}
-          eyeMode={activeEyeMode}
+          headline={notchHeadline}
+          eyeMode={notchEyeMode}
+          eyeStyle={notchStyle}
           width={580}
           scale={1.15}
-          borderColor={activeAccent}
-          headlineColor={activeAccent}
-          dotColor={activeAccent}
-          inlineVolume={isVolumeSubPhase ? 72 : undefined}
+          borderColor={notchAccent}
+          headlineColor={notchAccent}
+          dotColor={notchAccent}
+          inlineVolume={isReactionPhase && activeReact.id === 'volume' ? 72 : undefined}
         />
 
         <div
@@ -136,15 +101,18 @@ export const SceneEyeExpressions: React.FC = () => {
             bottom: 70,
             display: 'grid',
             gridTemplateColumns: '1fr 1.25fr',
-            gap: 40,
+            gap: 44,
             alignItems: 'center',
             opacity: enter,
           }}
         >
-          {/* Left: Enlarged Live Eye Monitor + Story */}
+          {/* Left: Enlarged Live Eye Monitor */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
             <div>
-              <SceneBadge step="02" title="8 EKSPRESI MATA ADAPTIF OS" />
+              <SceneBadge
+                step="02"
+                title={isReactionPhase ? 'EKSPRESI MATA ADAPTIF OS' : '3 GAYA MATA DYNAMIC ISLAND'}
+              />
               <h2
                 style={{
                   marginTop: 18,
@@ -156,54 +124,41 @@ export const SceneEyeExpressions: React.FC = () => {
                   letterSpacing: '-0.025em',
                 }}
               >
-                MATA HIDUP YANG BEREAKSI REAL-TIME.
+                {isReactionPhase ? 'BEREAKSI NYATA PADA STATUS WINDOWS.' : 'PILIH KARAKTER MATAMU SENDIRI.'}
               </h2>
               <p style={{ margin: 0, fontSize: 21, color: COLORS.muted, lineHeight: 1.45 }}>
-                Bukan sekadar ikon statis—Gestry mengekspresikan kondisi Windows langsung lewat animasi mata.
+                {isReactionPhase
+                  ? 'Colok cas, Wi-Fi, TWS Bluetooth, hingga tombol volume langsung memicu ekspresi mata adaptif.'
+                  : 'Tiga gaya mata berbeda (Neo Block, Soft Pill, Cyber Visor) tersinkron ke Island & Dashboard.'}
               </p>
             </div>
 
             <div
               style={{
                 borderRadius: 10,
-                border: `3px solid ${activeAccent}`,
+                border: `3px solid ${notchAccent}`,
                 backgroundColor: COLORS.bgCard,
                 boxShadow: '10px 10px 0px #000000',
-                padding: '28px 30px',
+                padding: '26px 28px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 16,
+                gap: 14,
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span
-                  style={{
-                    fontFamily: FONT_MONO,
-                    fontSize: 13,
-                    fontWeight: 800,
-                    color: activeAccent,
-                  }}
-                >
-                  EVENT AKTIF // {isVolumeSubPhase ? 'VOLUME KEYBOARD' : current.title.toUpperCase()}
+                <span style={{ fontFamily: FONT_MONO, fontSize: 13, fontWeight: 800, color: notchAccent }}>
+                  {isReactionPhase
+                    ? `EVENT OS // ${activeReact.title.toUpperCase()}`
+                    : `PREVIEW // ${activeStyle.label.toUpperCase()}`}
                 </span>
-                <span
-                  style={{
-                    padding: '4px 10px',
-                    borderRadius: 4,
-                    backgroundColor: activeAccent,
-                    color: '#0B0B0A',
-                    fontFamily: FONT_MONO,
-                    fontSize: 12,
-                    fontWeight: 900,
-                  }}
-                >
-                  LIVE OS
+                <span style={{ padding: '4px 10px', borderRadius: 4, backgroundColor: notchAccent, color: '#0B0B0A', fontFamily: FONT_MONO, fontSize: 12, fontWeight: 900 }}>
+                  LIVE
                 </span>
               </div>
 
               <div
                 style={{
-                  height: 150,
+                  height: 144,
                   borderRadius: 8,
                   border: `2px solid ${COLORS.borderMuted}`,
                   backgroundColor: '#0B0B0A',
@@ -212,86 +167,82 @@ export const SceneEyeExpressions: React.FC = () => {
                   justifyContent: 'center',
                 }}
               >
-                <AnimatedEyes mode={activeEyeMode} width={220} height={94} />
+                <AnimatedEyes mode={notchEyeMode} eyeStyle={notchStyle} width={220} height={94} />
               </div>
 
-              <p style={{ margin: 0, fontSize: 18, color: COLORS.ink, fontWeight: 600, lineHeight: 1.4 }}>
-                {isVolumeSubPhase
-                  ? 'Saat tombol volume ditekan, mata memunculkan equalizer dan bar level speaker inline.'
-                  : current.desc}
+              <p style={{ margin: 0, fontSize: 17, color: COLORS.ink, fontWeight: 600, lineHeight: 1.4 }}>
+                {isReactionPhase ? activeReact.notchText : activeStyle.desc}
               </p>
             </div>
           </div>
 
-          {/* Right: 2x3 Grid of All OS Eye Expressions */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: 16,
-            }}
-          >
-            {EYE_EVENTS.map((ev, idx) => {
-              const active = idx === activeIdx;
-              const previewMode: EyeMode = idx === 5 && isVolumeSubPhase ? 'volume' : ev.eyeMode;
-              const previewAccent = idx === 5 && isVolumeSubPhase ? COLORS.volt : ev.accent;
-              return (
-                <div
-                  key={ev.id}
-                  style={{
-                    padding: '18px 20px',
-                    borderRadius: 8,
-                    border: `2.5px solid ${active ? previewAccent : COLORS.borderMuted}`,
-                    backgroundColor: active ? ev.bgTint : COLORS.bgCard,
-                    boxShadow: active ? '6px 6px 0px #000000' : 'none',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 12,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span
+          {/* Right: 3 Style Cards + 4 OS Reaction Cards matching SettingsView & Desktop */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+            <div style={{ padding: 20, borderRadius: 10, border: `2px solid ${COLORS.borderSubtle}`, backgroundColor: COLORS.bgCard, boxShadow: '8px 8px 0px #000000', display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div style={{ fontFamily: FONT_MONO, fontSize: 13, fontWeight: 800, color: COLORS.volt }}>
+                PENGATURAN · GAYA MATA DYNAMIC ISLAND
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
+                {STYLE_CHOICES.map((st, i) => {
+                  const selected = !isReactionPhase && styleIdx === i;
+                  return (
+                    <div
+                      key={st.id}
                       style={{
-                        fontFamily: FONT_MONO,
-                        fontSize: 13,
-                        fontWeight: 800,
-                        color: active ? previewAccent : COLORS.muted,
+                        padding: 14,
+                        borderRadius: 8,
+                        border: `2.5px solid ${selected ? COLORS.volt : COLORS.borderMuted}`,
+                        backgroundColor: selected ? '#171713' : '#0B0B0A',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
                       }}
                     >
-                      0{idx + 1} · {ev.title.toUpperCase()}
-                    </span>
-                  </div>
+                      <div style={{ borderRadius: 99, border: '1px solid #262622', backgroundColor: '#090908', padding: '12px 0', display: 'flex', justifyContent: 'center' }}>
+                        <AnimatedEyes mode="idle" eyeStyle={st.id} width={76} height={32} />
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 15, fontWeight: 800, color: selected ? COLORS.volt : COLORS.ink }}>
+                          {st.label}
+                        </div>
+                        <div style={{ fontSize: 12, color: COLORS.muted }}>{st.hint}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
 
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+              {EYE_EVENTS.map((ev, i) => {
+                const selected = isReactionPhase && reactIdx === i;
+                return (
                   <div
+                    key={ev.id}
                     style={{
-                      height: 76,
-                      borderRadius: 6,
-                      border: `1.5px solid ${active ? previewAccent : COLORS.borderSubtle}`,
-                      backgroundColor: '#0B0B0A',
+                      padding: '14px 16px',
+                      borderRadius: 8,
+                      border: `2px solid ${selected ? ev.accent : COLORS.borderMuted}`,
+                      backgroundColor: selected ? ev.bgTint : COLORS.bgCard,
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
                     }}
                   >
-                    <AnimatedEyes mode={previewMode} width={118} height={50} />
+                    <div>
+                      <div style={{ fontFamily: FONT_MONO, fontSize: 12, fontWeight: 800, color: selected ? ev.accent : COLORS.muted }}>
+                        {ev.title.toUpperCase()}
+                      </div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: COLORS.ink, marginTop: 2 }}>
+                        {ev.notchText}
+                      </div>
+                    </div>
+                    <AnimatedEyes mode={ev.eyeMode} width={64} height={28} />
                   </div>
-
-                  <div
-                    style={{
-                      fontFamily: FONT_MONO,
-                      fontSize: 13,
-                      fontWeight: 800,
-                      color: active ? COLORS.ink : COLORS.muted,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
-                    {idx === 5 && isVolumeSubPhase ? 'VOLUME 72%' : ev.notchText}
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>
