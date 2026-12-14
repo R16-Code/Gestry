@@ -101,6 +101,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   pinchVolumeEnabled: true,
   peekGuardEnabled: false,
   autoPauseOnAway: true,
+  autoYieldCameraOnMeeting: true,
+  autoSilenceFullscreen: false,
   focusMinutes: 25,
   focusWatchdogEnabled: true,
   distractionKeywords: [...DEFAULT_DISTRACTION_KEYWORDS],
@@ -285,6 +287,16 @@ export function loadSettings(): UserSettings {
         ? parsed.distractionKeywords
         : [...DEFAULT_DISTRACTION_KEYWORDS];
 
+    const autoYieldCameraOnMeeting =
+      typeof parsed.autoYieldCameraOnMeeting === 'boolean'
+        ? parsed.autoYieldCameraOnMeeting
+        : DEFAULT_SETTINGS.autoYieldCameraOnMeeting;
+
+    const autoSilenceFullscreen =
+      typeof parsed.autoSilenceFullscreen === 'boolean'
+        ? parsed.autoSilenceFullscreen
+        : DEFAULT_SETTINGS.autoSilenceFullscreen;
+
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
@@ -299,6 +311,8 @@ export function loadSettings(): UserSettings {
       eyeBreakDurationSeconds,
       hydrationEnabled,
       hydrationIntervalMinutes,
+      autoYieldCameraOnMeeting,
+      autoSilenceFullscreen,
       routines,
       distractionKeywords,
       gestureBindings: sanitizedBindings,

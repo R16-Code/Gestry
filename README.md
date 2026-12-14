@@ -6,7 +6,7 @@
 
 **Dynamic Island Always-On-Top, Kontrol Gestur Udara & Asisten Aktivitas Harian untuk Windows**
 
-[![Version](https://img.shields.io/badge/version-0.4.0--beta-D4FF00?style=flat-square&labelColor=141412)](https://github.com/R16-Code/Gestry/releases/latest)
+[![Version](https://img.shields.io/badge/version-0.5.0--beta-D4FF00?style=flat-square&labelColor=141412)](https://github.com/R16-Code/Gestry/releases/latest)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4?style=flat-square&labelColor=141412)](https://github.com/R16-Code/Gestry/releases/latest)
 [![Stack](https://img.shields.io/badge/built%20with-Tauri%20v2%20%2B%20React%2019%20%2B%20Rust-39FF88?style=flat-square&labelColor=141412)](#tech-stack)
 [![Privacy](https://img.shields.io/badge/camera-100%25%20local%20offline-FFB800?style=flat-square&labelColor=141412)](#privasi--keamanan)
@@ -18,7 +18,7 @@
 
 ---
 
-**Gestry** adalah aplikasi pendamping desktop ringan (`2.44 MB`) bergaya **Dark Neo-Brutalist** yang menghadirkan **Dynamic Island 5-tab adaptif** di layar Windows Anda. Kontrol media dari tangan tanpa menyentuh keyboard, pantau RAM/CPU & kecepatan jaringan `↓/↑`, pilih **Capture Area & Windows Native OCR** lewat Global Shortcut kustom, nyalakan pengingat istirahat mata 20-20-20 & minum air, buka aplikasi atau utilitas Windows lewat Asisten AI (*Tanya Clipboard/OCR* + pilihan gaya bicara), serta simpan file lewat drag-and-drop—dengan pemrosesan kamera & OCR **100% lokal di perangkat**.
+**Gestry** adalah aplikasi pendamping desktop ringan (`2.45 MB`) bergaya **Dark Neo-Brutalist** yang menghadirkan **Dynamic Island 5-tab adaptif** di layar Windows Anda. Kontrol media dari tangan tanpa menyentuh keyboard, pantau RAM/CPU & kecepatan jaringan `↓/↑`, pilih **Capture Area & Windows Native OCR** lewat Global Shortcut kustom, jalankan **Quick Command Palette lokal (0 ms · 0 token)** via `Alt+Shift+Q`, nikmati **Auto-Yield Kamera saat Rapat** + **Mode Auto-Senyap Fullscreen** opsional, nyalakan pengingat istirahat mata 20-20-20 & minum air, serta kelola file via drag-and-drop—dengan pemrosesan kamera & OCR **100% lokal** dan optimasi RAM + baterai (Code Splitting, Lazy MediaPipe, Adaptive Polling, Rust COM Caching).
 
 ---
 
@@ -38,13 +38,13 @@
 
 | Fitur | Ringkasan Kemampuan |
 | :--- | :--- |
-| **Dynamic Island 2.0 (Living Standby)** | Kapsul *always-on-top* dengan **3 Gaya Mata (`Neo Block`, `Soft Pill`, `Cyber Visor`)**, quick actions saat hover (Kamera, Capture, AI), **Global Shortcut Kustom** (`Alt+G`, `Alt+Shift+S`, `Alt+Shift+O`, `Alt+Shift+Q`), auto-collapse, Multi-Monitor, 5 Tema Aksen, dan **5 tab** (**Utama**, **Timer**, **AI**, **Shelf**, **Tools**). |
-| **Mode Aktivitas & Utilitas Sistem** | Buat preset kerja untuk meluncurkan banyak aplikasi Windows sekaligus via `shell:AppsFolder` atau buka cepat utilitas Windows (**Task Manager**, **Settings**, **Control Panel**, **CMD**, dll.) dan kelola lewat tab **Riwayat** serta **Backup/Restore `.json`**. |
-| **Kontrol Gestur Udara** | Ditenagai **MediaPipe** lokal: jepit ibu jari-telunjuk lalu naik-turunkan tangan untuk mengatur volume speaker Windows (*Core Audio*), plus pemetaan bebas telapak terbuka, geser kiri/kanan, dan pose `1–4` jari. |
-| **Monitor 2×2, Net Speed & Update Checker** | **Grid monitor sistem 2×2** (Daya + `AWAKE`, **RAM & CPU**, Audio Mute + **scroll/klik bar volume**, serta **Wi-Fi + Network Speed `↓/↑`**), Album Art SMTC, Auto-Start Windows, dan **GitHub Release Update Checker**. |
+| **Dynamic Island 2.0 (Living Standby)** | Kapsul *always-on-top* dengan **3 Gaya Mata (`Neo Block`, `Soft Pill`, `Cyber Visor`)**, quick actions saat hover (Kamera, Capture, AI), **Global Shortcut Kustom** (`Alt+G`, `Alt+Shift+S`, `Alt+Shift+O`, `Alt+Shift+Q`), **Mode Auto-Senyap Fullscreen** opsional, auto-collapse, Multi-Monitor, 5 Tema Aksen, dan **5 tab** (**Utama**, **Timer**, **AI**, **Shelf**, **Tools**). |
+| **Mode Aktivitas, Auto-Yield & Utilitas** | Preset peluncur banyak aplikasi via `shell:AppsFolder`, **Auto-Yield Kamera saat Rapat** (lepas kamera otomatis saat Zoom/Meet/Teams/OBS memakai webcam), utilitas sistem Windows, tab **Riwayat**, dan **Backup/Restore `.json`**. |
+| **Kontrol Gestur Udara** | Ditenagai **MediaPipe** lokal (*lazy-loaded* hanya saat kamera aktif): jepit ibu jari-telunjuk lalu naik-turunkan tangan untuk mengatur volume speaker Windows (*Core Audio*), plus pemetaan bebas telapak terbuka, geser kiri/kanan, dan pose `1–4` jari. |
+| **Monitor 2×2, Hemat Daya & Update** | **Grid monitor 2×2**, Album Art SMTC, **Adaptive Polling + Rust COM Caching** untuk hemat CPU/RAM/baterai, Auto-Start Windows, dan **GitHub Release Update Checker**. |
 | **Timer, 20-20-20, Minum & Watchdog** | Hitung mundur Timer Fokus, **Pengingat Istirahat Mata (20-20-20 custom)**, **Pengingat Minum Air custom**, **Pengingat Jam harian**, Focus Watchdog anti-distraksi, serta **Peek Guard** anti-intip. |
 | **Drop Shelf 2.0, Capture Area & OCR** | Tarik file/foto/folder ke kapsul, tangkap **Screenshot Penuh** maupun **Capture Area** interaktif ke Shelf + `Ctrl+V`, serta **Windows Native OCR** offline (`Windows.Media.Ocr`) + 5 Tools Harian. |
-| **Asisten AI & Tanya Clipboard/OCR** | Chat interaktif (**Gemini**, **Groq**, **OpenRouter**, **OpenAI**, atau offline) dengan tombol **Sisipkan Clipboard / OCR 1 Klik**, 3 pilihan **Gaya Bicara** (*Santai / Ringkas / Profesional*), kalkulator presisi, cuaca, dan kontrol app/utilitas Windows. |
+| **Command Palette & Asisten AI** | **Quick Command Palette lokal (0 ms · 0 token)** saat mengetik di tab AI (`Alt+Shift+Q`) untuk app/utilitas, Mode, Snippet, & kalkulator live, plus chat AI (**Gemini**, **Groq**, **OpenRouter**, **OpenAI**) dengan **Tanya Clipboard 1-Klik** & 3 **Gaya Bicara**. |
 
 > [!IMPORTANT]
 > **Disclaimer Asisten AI & Spotify:** Untuk perintah Spotify, Gestry membuka aplikasi Spotify desktop atau mencari kueri lalu menekan sinyal Putar/Jeda OS—bukan memilih lagu spesifik di dalam UI Spotify via API akun berbayar. Untuk perintah multi-aplikasi, gunakan **Mode Aktivitas** atau nama aplikasi yang terpasang di Windows.
@@ -55,14 +55,14 @@
 
 ### Rilis Biner (Windows 10 / 11 64-bit)
 
-1. Unduh installer terbaru **`Gestry_0.4.0_x64-setup.exe`** (`2.44 MB`) dari halaman [**GitHub Releases**](https://github.com/R16-Code/Gestry/releases/latest) atau [**Website Gestry**](https://gestry.vercel.app/#unduh).
+1. Unduh installer terbaru **`Gestry_0.5.0_x64-setup.exe`** (`2.45 MB`) dari halaman [**GitHub Releases**](https://github.com/R16-Code/Gestry/releases/latest) atau [**Website Gestry**](https://gestry.vercel.app/#unduh).
 2. Jalankan installer dan ikuti panduan hingga selesai. Saat pertama kali dibuka, Gestry menyediakan **panduan cepat 3 langkah** untuk memilih posisi Dynamic Island dan preferensi awal.
 3. Gunakan shortcut global kapan saja (`Alt + G` Island, `Alt + Shift + S` Capture Area, `Alt + Shift + O` OCR Layar, `Alt + Shift + Q` Quick AI — dapat dikustomisasi di Pengaturan), dan Gestry tetap siaga di **System Tray**.
 
 <details>
 <summary>Catatan Windows Defender SmartScreen</summary>
 
-Karena rilis open-source `v0.4.0` saat ini belum menggunakan sertifikat *Code Signing* berbayar, Windows dapat menampilkan dialog *"Windows protected your PC"* pada peluncuran pertama. Klik **More info** lalu pilih **Run anyway** untuk melanjutkan, atau *build* langsung dari kode sumber menggunakan langkah di bawah.
+Karena rilis open-source `v0.5.0` saat ini belum menggunakan sertifikat *Code Signing* berbayar, Windows dapat menampilkan dialog *"Windows protected your PC"* pada peluncuran pertama. Klik **More info** lalu pilih **Run anyway** untuk melanjutkan, atau *build* langsung dari kode sumber menggunakan langkah di bawah.
 
 </details>
 
@@ -125,7 +125,7 @@ npm run desktop:build
 
 Output *build* desktop:
 - Executable mandiri: `src-tauri/target/release/gestry.exe`
-- Installer Windows (NSIS): `src-tauri/target/release/bundle/nsis/Gestry_0.4.0_x64-setup.exe`
+- Installer Windows (NSIS): `src-tauri/target/release/bundle/nsis/Gestry_0.5.0_x64-setup.exe`
 
 ```powershell
 # Menjalankan atau mem-build landing page (folder website/)

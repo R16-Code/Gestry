@@ -71,6 +71,8 @@ const INITIAL_ISLAND_STATE: IslandStatePayload = {
   toolsState: DEFAULT_TOOLS_STATE,
   keepAwakeEnabled: false,
   livePickingColor: null,
+  quickApps: [],
+  routinesSummary: [],
 };
 
 export function IslandWindowApp() {
@@ -82,6 +84,10 @@ export function IslandWindowApp() {
 
   useEffect(() => {
     configureIslandWindow(windowMode, state.islandPosition, state.islandMonitorIndex);
+    emitIslandAction({
+      type: 'island_interaction',
+      active: windowMode === 'expanded' || windowMode === 'hover',
+    });
   }, [windowMode, state.islandPosition, state.islandMonitorIndex]);
 
   useEffect(() => {
@@ -203,6 +209,8 @@ export function IslandWindowApp() {
         toolsState={state.toolsState}
         keepAwakeEnabled={state.keepAwakeEnabled}
         livePickingColor={state.livePickingColor}
+        quickApps={state.quickApps}
+        routinesSummary={state.routinesSummary}
         onClearAiChat={() => emitIslandAction({ type: 'clear_ai_chat' })}
         externalDragHover={externalDragHover}
         shelfDropPulse={shelfDropPulse}
@@ -267,6 +275,12 @@ export function IslandWindowApp() {
         onPickScreenColor={async () => {
           await emitIslandAction({ type: 'pick_screen_color' });
           return null;
+        }}
+        onLaunchApp={(target, name) => emitIslandAction({ type: 'launch_app', target, name })}
+        onRunRoutineById={(id) => emitIslandAction({ type: 'run_routine', id })}
+        onAskAiClipboard={(text) => {
+          emitIslandAction({ type: 'ask_ai_clipboard', text });
+          showDashboardWindow();
         }}
         onNotifyIsland={(label, tone) => emitIslandAction({ type: 'notify_island', label, tone })}
       />

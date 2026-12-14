@@ -468,7 +468,7 @@ export function SettingsView({
                 />
               </div>
 
-              <div className="pt-3 flex items-center justify-between gap-3">
+              <div className="py-3 flex items-center justify-between gap-3">
                 <div>
                   <p className="font-semibold">Mode mata kalem</p>
                   <p className="text-[var(--ink-muted)] mt-0.5">Kurangi lirikan spontan di Dynamic Island</p>
@@ -477,6 +477,20 @@ export function SettingsView({
                   checked={settings.calmEyesMode}
                   onChange={(checked) => onUpdateSettings({ calmEyesMode: checked })}
                   ariaLabel="Mode mata kalem"
+                />
+              </div>
+
+              <div className="pt-3 flex items-center justify-between gap-3">
+                <div>
+                  <p className="font-semibold">Mode Auto-Senyap Fullscreen</p>
+                  <p className="text-[var(--ink-muted)] mt-0.5">
+                    Sembunyikan Island &amp; tunda pengingat suara saat game/video layar penuh
+                  </p>
+                </div>
+                <ToggleSwitch
+                  checked={settings.autoSilenceFullscreen}
+                  onChange={(checked) => onUpdateSettings({ autoSilenceFullscreen: checked })}
+                  ariaLabel="Mode Auto-Senyap saat Fullscreen"
                 />
               </div>
             </div>
@@ -868,7 +882,7 @@ export function SettingsView({
                     />
                   </div>
 
-                  <div className="pt-3 flex items-center justify-between gap-3">
+                  <div className="py-3 flex items-center justify-between gap-3">
                     <div>
                       <p className="font-semibold">Tampilkan video di Radar</p>
                       <p className="text-[var(--ink-muted)] mt-0.5">
@@ -879,6 +893,20 @@ export function SettingsView({
                       checked={settings.showRawCamera}
                       onChange={(checked) => onUpdateSettings({ showRawCamera: checked })}
                       ariaLabel="Tampilkan video kamera mentah di Radar"
+                    />
+                  </div>
+
+                  <div className="pt-3 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="font-semibold">Auto-Yield Kamera saat Rapat</p>
+                      <p className="text-[var(--ink-muted)] mt-0.5">
+                        Lepas kamera otomatis saat Zoom, Meet, Teams, OBS, atau app lain memakai webcam
+                      </p>
+                    </div>
+                    <ToggleSwitch
+                      checked={settings.autoYieldCameraOnMeeting}
+                      onChange={(checked) => onUpdateSettings({ autoYieldCameraOnMeeting: checked })}
+                      ariaLabel="Auto-Yield Kamera saat Rapat"
                     />
                   </div>
                 </div>

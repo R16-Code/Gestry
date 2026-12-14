@@ -342,7 +342,7 @@ export default function App() {
                     Hover Album Art, 5 Tab &amp; Ekspresi Mata OS
                   </h3>
                   <p className="text-xs sm:text-sm text-[#B5B0A4] leading-relaxed max-w-xl">
-                    Kapsul Living Standby dengan 3 Gaya Mata (Neo Block, Soft Pill, Cyber Visor), quick actions saat hover, Shortcut Global Kustom (Alt+G, Alt+Shift+S, Alt+Shift+O, Alt+Shift+Q), pilihan Multi-Monitor, dan 5 Tema Aksen Warna.
+                    Kapsul Living Standby dengan 3 Gaya Mata (Neo Block, Soft Pill, Cyber Visor), quick actions saat hover, Shortcut Global Kustom (Alt+G, Alt+Shift+S, Alt+Shift+O, Alt+Shift+Q), Mode Auto-Senyap Fullscreen opsional, dan 5 Tema Aksen.
                   </p>
                 </div>
 
@@ -460,7 +460,7 @@ export default function App() {
                   </span>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Mode Aktivitas, Peek Guard, serta 5 Tools Harian: Catatan Kilat, Win32 Clipboard History (pin, cari, jeda privasi), Quick Snippets, Screen Color Picker native, dan Keep Awake.
+                  Mode Aktivitas, Auto-Yield Kamera saat Rapat (Zoom/Meet/Teams/OBS), Peek Guard, serta 5 Tools Harian: Catatan Kilat, Clipboard History (+ Tanya AI 1-klik), Quick Snippets, Color Picker, dan Keep Awake.
                 </p>
               </div>
 
@@ -476,7 +476,7 @@ export default function App() {
                   </span>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Chat interaktif (Gemini, Groq, OpenAI, atau offline) dengan Tanya Clipboard / OCR 1 klik, 3 Gaya Bicara (Santai/Ringkas/Profesional), kalkulator, cuaca, dan buka app/utilitas Windows.
+                  Quick Command Palette lokal (0 ms · 0 token) di Alt+Shift+Q untuk buka app/utilitas, Mode, Snippet &amp; hitung cepat, plus chat AI (Gemini, Groq, OpenAI) dengan Tanya Clipboard / OCR 1 klik.
                 </p>
               </div>
             </div>
@@ -512,7 +512,7 @@ export default function App() {
                 <p className="font-mono-num text-xs font-bold text-[#FFB800]">03 / TAURI V2 + RUST</p>
                 <h3 className="text-base font-extrabold">Installer Ringan {RELEASE_CONFIG.windowsSizeLabel}</h3>
                 <p className="text-xs sm:text-sm text-[#B5B0A4] leading-relaxed">
-                  Memakai WebView2 bawaan Windows dan backend Rust untuk membaca Windows SMTC serta mengatur volume sistem secara native.
+                  Memakai WebView2 bawaan Windows, Code Splitting + Lazy MediaPipe, Adaptive Polling hemat baterai, dan cache COM/WinRT Rust yang ringan.
                 </p>
               </div>
             </div>

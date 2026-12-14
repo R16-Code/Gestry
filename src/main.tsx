@@ -1,14 +1,17 @@
-import { StrictMode } from 'react';
+import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
-import App from './App';
-import { IslandWindowApp } from './components/IslandWindowApp';
 import { isIslandWindow } from './platform/tauriBridge';
+
+const App = lazy(() => import('./App'));
+const IslandWindowApp = lazy(() =>
+  import('./components/IslandWindowApp').then((m) => ({ default: m.IslandWindowApp }))
+);
 
 const rootEl = document.getElementById('root')!;
 
 createRoot(rootEl).render(
   <StrictMode>
-    {isIslandWindow() ? <IslandWindowApp /> : <App />}
+    <Suspense fallback={null}>{isIslandWindow() ? <IslandWindowApp /> : <App />}</Suspense>
   </StrictMode>
 );

@@ -231,6 +231,8 @@ export interface UserSettings {
   pinchVolumeEnabled: boolean;
   peekGuardEnabled: boolean;
   autoPauseOnAway: boolean;
+  autoYieldCameraOnMeeting: boolean;
+  autoSilenceFullscreen: boolean;
   focusMinutes: number;
   focusWatchdogEnabled: boolean;
   distractionKeywords: string[];

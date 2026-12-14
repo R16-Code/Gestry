@@ -52,6 +52,7 @@ pub struct WindowsSystemPulse {
     pub cpu_percent: Option<u8>,
     pub net_down_kbps: Option<u32>,
     pub net_up_kbps: Option<u32>,
+    pub is_fullscreen_active: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -84,8 +85,11 @@ mod platform_impl {
         Storage::{FileAccessMode, StorageFile, Streams::DataReader},
         Win32::{
             Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
-            Foundation::{BOOL, FILETIME, HANDLE, HGLOBAL, HWND, LPARAM, POINT, WPARAM},
-            Graphics::Gdi::{GetDC, GetPixel, ReleaseDC},
+            Foundation::{BOOL, FILETIME, HANDLE, HGLOBAL, HWND, LPARAM, POINT, RECT, WPARAM},
+            Graphics::Gdi::{
+                GetDC, GetMonitorInfoW, GetPixel, MonitorFromWindow, ReleaseDC, MONITORINFO,
+                MONITOR_DEFAULTTONEAREST,
+            },
             Media::Audio::{
                 eConsole, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator,
                 MMDeviceEnumerator,
@@ -108,7 +112,7 @@ mod platform_impl {
                     ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SYSTEM_POWER_STATUS,
                 },
                 SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
-                Threading::{GetCurrentThreadId, GetSystemTimes},
+                Threading::{GetCurrentProcessId, GetCurrentThreadId, GetSystemTimes},
             },
             UI::{
                 Input::KeyboardAndMouse::{
@@ -117,14 +121,24 @@ mod platform_impl {
                     MOD_NOREPEAT, MOD_SHIFT, MOUSEEVENTF_WHEEL, MOUSEINPUT,
                 },
                 WindowsAndMessaging::{
-                    GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowTextW,
-                    PostThreadMessageW, MSG, WM_APP, WM_HOTKEY,
+                    GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowRect,
+                    GetWindowTextW, GetWindowThreadProcessId, PostThreadMessageW, MSG, WM_APP,
+                    WM_HOTKEY,
                 },
             },
         },
     };
 
     static THUMB_CACHE: OnceLock<Mutex<(String, Option<String>)>> = OnceLock::new();
+    #[derive(Default)]
+    struct SlowMetadataCache {
+        tick: u32,
+        audio_device_name: String,
+        audio_is_wireless: bool,
+        wifi_connected: bool,
+        wifi_ssid: String,
+    }
+    static SLOW_METADATA_CACHE: OnceLock<Mutex<SlowMetadataCache>> = OnceLock::new();
     static PREV_CPU_TIMES: OnceLock<Mutex<(u64, u64, u64)>> = OnceLock::new();
     static PREV_NET_BYTES: OnceLock<Mutex<(std::time::Instant, u64, u64)>> = OnceLock::new();
     static KEEP_AWAKE_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -518,11 +532,69 @@ mod platform_impl {
         KEYWORDS.iter().any(|kw| lower.contains(kw))
     }
 
+    fn detect_fullscreen_app(hwnd: HWND) -> bool {
+        if hwnd.0.is_null() {
+            return false;
+        }
+        let mut pid = 0u32;
+        unsafe {
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        }
+        if pid != 0 && pid == unsafe { GetCurrentProcessId() } {
+            return false;
+        }
+
+        let mut class_buf = [0u16; 128];
+        let class_len = unsafe { GetClassNameW(hwnd, &mut class_buf) };
+        if class_len > 0 {
+            let class_name = String::from_utf16_lossy(&class_buf[..class_len as usize]);
+            if matches!(
+                class_name.as_str(),
+                "Progman"
+                    | "WorkerW"
+                    | "Shell_TrayWnd"
+                    | "Shell_SecondaryTrayWnd"
+                    | "Windows.UI.Core.CoreWindow"
+                    | "NotifyIconOverflowWindow"
+                    | "TaskListThumbnailWnd"
+                    | "MultitaskingViewFrame"
+                    | "XamlExplorerHostIslandWindow"
+            ) {
+                return false;
+            }
+        }
+
+        let mut win_rect = RECT::default();
+        if unsafe { GetWindowRect(hwnd, &mut win_rect) }.is_err() {
+            return false;
+        }
+        let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+        if monitor.0.is_null() {
+            return false;
+        }
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !unsafe { GetMonitorInfoW(monitor, &mut mi) }.as_bool() {
+            return false;
+        }
+        let mon_rect = mi.rcMonitor;
+        let width = win_rect.right - win_rect.left;
+        let height = win_rect.bottom - win_rect.top;
+        width >= 640
+            && height >= 480
+            && win_rect.left <= mon_rect.left + 2
+            && win_rect.top <= mon_rect.top + 2
+            && win_rect.right >= mon_rect.right - 2
+            && win_rect.bottom >= mon_rect.bottom - 2
+    }
+
     pub fn get_system_pulse_sync() -> WindowsSystemPulse {
         ensure_com();
         let mut pulse = WindowsSystemPulse::default();
 
-        // 1. Foreground Window Title (Smart Focus Watchdog)
+        // 1. Foreground Window Title (Smart Focus Watchdog & Optional Fullscreen Silence)
         let hwnd = unsafe { GetForegroundWindow() };
         if !hwnd.0.is_null() {
             let mut buf = [0u16; 256];
@@ -530,9 +602,26 @@ mod platform_impl {
             if len > 0 {
                 pulse.active_window_title = String::from_utf16_lossy(&buf[..len as usize]);
             }
+            pulse.is_fullscreen_active = detect_fullscreen_app(hwnd);
         }
 
-        // 2. Default Render Audio Device Friendly Name + Master Volume
+        let cache_lock = SLOW_METADATA_CACHE.get_or_init(|| Mutex::new(SlowMetadataCache::default()));
+        let (should_refresh_slow, cached_audio_name, cached_wireless, cached_wifi_conn, cached_ssid) =
+            if let Ok(mut guard) = cache_lock.lock() {
+                let refresh = guard.tick == 0 || guard.tick % 3 == 0;
+                guard.tick = guard.tick.wrapping_add(1);
+                (
+                    refresh,
+                    guard.audio_device_name.clone(),
+                    guard.audio_is_wireless,
+                    guard.wifi_connected,
+                    guard.wifi_ssid.clone(),
+                )
+            } else {
+                (true, String::new(), false, false, String::new())
+            };
+
+        // 2. Default Render Audio Device Friendly Name (cached every 3 ticks) + Master Volume
         unsafe {
             if let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(
                 &MMDeviceEnumerator,
@@ -540,14 +629,19 @@ mod platform_impl {
                 CLSCTX_ALL,
             ) {
                 if let Ok(device) = enumerator.GetDefaultAudioEndpoint(eRender, eConsole) {
-                    if let Ok(store) = device.OpenPropertyStore(STGM_READ) {
-                        if let Ok(prop) = store.GetValue(&PKEY_Device_FriendlyName) {
-                            let name = prop.to_string().trim().to_string();
-                            if !name.is_empty() {
-                                pulse.audio_is_wireless = detect_wireless_audio(&name);
-                                pulse.audio_device_name = name;
+                    if should_refresh_slow {
+                        if let Ok(store) = device.OpenPropertyStore(STGM_READ) {
+                            if let Ok(prop) = store.GetValue(&PKEY_Device_FriendlyName) {
+                                let name = prop.to_string().trim().to_string();
+                                if !name.is_empty() {
+                                    pulse.audio_is_wireless = detect_wireless_audio(&name);
+                                    pulse.audio_device_name = name;
+                                }
                             }
                         }
+                    } else {
+                        pulse.audio_device_name = cached_audio_name;
+                        pulse.audio_is_wireless = cached_wireless;
                     }
                     if let Ok(endpoint) = device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)
                     {
@@ -563,22 +657,33 @@ mod platform_impl {
             }
         }
 
-        // 3. Real Windows Network / Wi-Fi Status & SSID
-        if let Ok(profile) = NetworkInformation::GetInternetConnectionProfile() {
-            if let Ok(level) = profile.GetNetworkConnectivityLevel() {
-                pulse.wifi_connected = matches!(
-                    level,
-                    NetworkConnectivityLevel::InternetAccess
-                        | NetworkConnectivityLevel::LocalAccess
-                );
-            }
-            if profile.IsWlanConnectionProfile().unwrap_or(false) {
-                if let Ok(details) = profile.WlanConnectionProfileDetails() {
-                    if let Ok(ssid) = details.GetConnectedSsid() {
-                        pulse.wifi_ssid = ssid.to_string_lossy();
+        // 3. Real Windows Network / Wi-Fi Status & SSID (cached every 3 ticks)
+        if should_refresh_slow {
+            if let Ok(profile) = NetworkInformation::GetInternetConnectionProfile() {
+                if let Ok(level) = profile.GetNetworkConnectivityLevel() {
+                    pulse.wifi_connected = matches!(
+                        level,
+                        NetworkConnectivityLevel::InternetAccess
+                            | NetworkConnectivityLevel::LocalAccess
+                    );
+                }
+                if profile.IsWlanConnectionProfile().unwrap_or(false) {
+                    if let Ok(details) = profile.WlanConnectionProfileDetails() {
+                        if let Ok(ssid) = details.GetConnectedSsid() {
+                            pulse.wifi_ssid = ssid.to_string_lossy();
+                        }
                     }
                 }
             }
+            if let Ok(mut guard) = cache_lock.lock() {
+                guard.audio_device_name = pulse.audio_device_name.clone();
+                guard.audio_is_wireless = pulse.audio_is_wireless;
+                guard.wifi_connected = pulse.wifi_connected;
+                guard.wifi_ssid = pulse.wifi_ssid.clone();
+            }
+        } else {
+            pulse.wifi_connected = cached_wifi_conn;
+            pulse.wifi_ssid = cached_ssid;
         }
 
         // 4. Laptop Battery & Charger Status

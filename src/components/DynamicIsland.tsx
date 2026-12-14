@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AI_PROVIDERS } from '../core/aiAssistant';
 import { GESTURE_LABELS } from '../core/gestureRecognizer';
+import { evaluateMathPrompt } from '../core/smartTools';
 import { DEFAULT_TOOLS_STATE } from '../core/storage';
 import { fileToThumbnailDataUrl, formatBytes } from '../core/thumbnail';
 import type {
@@ -71,6 +72,64 @@ const QUICK_ISLAND_AI = [
   { label: 'Mode Kerja', prompt: 'Jalankan Mode Kerja' },
 ];
 
+const BUILTIN_SYSTEM_APPS: { name: string; target: string }[] = [
+  { name: 'Task Manager', target: 'task manager' },
+  { name: 'Windows Settings', target: 'settings' },
+  { name: 'Control Panel', target: 'control panel' },
+  { name: 'File Explorer', target: 'file explorer' },
+  { name: 'Command Prompt', target: 'cmd' },
+  { name: 'PowerShell', target: 'powershell' },
+  { name: 'Paint', target: 'paint' },
+  { name: 'Snipping Tool', target: 'snipping tool' },
+  { name: 'Device Manager', target: 'device manager' },
+  { name: 'Resource Monitor', target: 'resource monitor' },
+  { name: 'Bluetooth Settings', target: 'bluetooth settings' },
+  { name: 'Wi-Fi Settings', target: 'wifi settings' },
+  { name: 'Sound Settings', target: 'sound settings' },
+  { name: 'Display Settings', target: 'display settings' },
+  { name: 'Notepad', target: 'notepad' },
+  { name: 'Calculator', target: 'calculator' },
+  { name: 'Terminal', target: 'terminal' },
+];
+
+type PaletteItem =
+  | {
+      id: string;
+      kind: 'math';
+      badge: 'HITUNG';
+      title: string;
+      subtitle: string;
+      copyValue: string;
+      startsWithMatch: true;
+    }
+  | {
+      id: string;
+      kind: 'routine';
+      badge: 'MODE';
+      title: string;
+      subtitle: string;
+      routineId: string;
+      startsWithMatch: boolean;
+    }
+  | {
+      id: string;
+      kind: 'snippet';
+      badge: 'SNIPPET';
+      title: string;
+      subtitle: string;
+      copyValue: string;
+      startsWithMatch: boolean;
+    }
+  | {
+      id: string;
+      kind: 'app';
+      badge: 'APP' | 'SISTEM';
+      title: string;
+      subtitle: string;
+      target: string;
+      startsWithMatch: boolean;
+    };
+
 interface DynamicIslandProps {
   companionState: CompanionState;
   gazeX: number;
@@ -115,6 +174,8 @@ interface DynamicIslandProps {
   toolsState?: ToolsWorkspaceState;
   keepAwakeEnabled?: boolean;
   livePickingColor?: string | null;
+  quickApps?: { name: string; target: string }[];
+  routinesSummary?: { id: string; name: string; appCount: number }[];
   externalDragHover?: boolean;
   shelfDropPulse?: number;
   quickAiPulse?: number;
@@ -158,6 +219,9 @@ interface DynamicIslandProps {
   onSkipEyeBreak?: () => void;
   onWriteClipboard?: (text: string) => void;
   onPickScreenColor?: () => Promise<string | null>;
+  onLaunchApp?: (target: string, name?: string) => void;
+  onRunRoutineById?: (id: string) => void;
+  onAskAiClipboard?: (text: string) => void;
   onNotifyIsland?: (label: string, tone?: IslandEvent['tone']) => void;
   onExpandedChange?: (expanded: boolean) => void;
   onWindowModeChange?: (mode: IslandWindowMode) => void;
@@ -266,7 +330,12 @@ export function DynamicIsland({
   onSkipEyeBreak,
   onWriteClipboard,
   onPickScreenColor,
+  onLaunchApp,
+  onRunRoutineById,
+  onAskAiClipboard,
   onNotifyIsland,
+  quickApps = [],
+  routinesSummary = [],
   onExpandedChange,
   onWindowModeChange,
   onOpenDashboard,
@@ -279,6 +348,7 @@ export function DynamicIsland({
   const [dragHover, setDragHover] = useState(false);
   const [shelfDraft, setShelfDraft] = useState('');
   const [aiInput, setAiInput] = useState('');
+  const [paletteIndex, setPaletteIndex] = useState(-1);
   const [copiedAiId, setCopiedAiId] = useState<string | null>(null);
   const [miniTool, setMiniTool] = useState<MiniToolTab>('notes');
   const [miniCheckDraft, setMiniCheckDraft] = useState('');
@@ -668,6 +738,176 @@ export function DynamicIsland({
       isUrl ? 'link' : 'text'
     );
     setShelfDraft('');
+  };
+
+  const paletteItems = useMemo<PaletteItem[]>(() => {
+    if (drawerTab !== 'ai') return [];
+    const q = aiInput.trim();
+    if (!q) return [];
+    const lower = q.toLowerCase();
+    const wordCount = lower.split(/\s+/).filter(Boolean).length;
+    const isLikelyQuestion = q.includes('?');
+    const items: PaletteItem[] = [];
+
+    const mathMatch = evaluateMathPrompt(q);
+    if (mathMatch) {
+      items.push({
+        id: 'palette-math',
+        kind: 'math',
+        badge: 'HITUNG',
+        title: mathMatch.reply,
+        subtitle: 'Enter untuk salin hasil ke Clipboard',
+        copyValue: mathMatch.copyValue,
+        startsWithMatch: true,
+      });
+    }
+
+    if (!isLikelyQuestion && wordCount <= 3) {
+      const routineMatches = routinesSummary
+        .filter((r) => r.name.toLowerCase().includes(lower))
+        .sort(
+          (a, b) =>
+            Number(b.name.toLowerCase().startsWith(lower)) -
+            Number(a.name.toLowerCase().startsWith(lower))
+        );
+      for (const r of routineMatches) {
+        if (items.length >= 5) break;
+        items.push({
+          id: `palette-routine-${r.id}`,
+          kind: 'routine',
+          badge: 'MODE',
+          title: r.name,
+          subtitle: `${r.appCount} app · Jalankan preset lokal`,
+          routineId: r.id,
+          startsWithMatch: r.name.toLowerCase().startsWith(lower),
+        });
+      }
+
+      const snippetMatches = toolsState.snippets
+        .filter(
+          (s) =>
+            s.label.toLowerCase().includes(lower) || s.content.toLowerCase().includes(lower)
+        )
+        .sort(
+          (a, b) =>
+            Number(b.label.toLowerCase().startsWith(lower)) -
+            Number(a.label.toLowerCase().startsWith(lower))
+        );
+      for (const s of snippetMatches) {
+        if (items.length >= 5) break;
+        items.push({
+          id: `palette-snip-${s.id}`,
+          kind: 'snippet',
+          badge: 'SNIPPET',
+          title: s.label,
+          subtitle: s.content.replace(/\s+/g, ' ').slice(0, 44),
+          copyValue: s.content,
+          startsWithMatch: s.label.toLowerCase().startsWith(lower),
+        });
+      }
+    }
+
+    if (!isLikelyQuestion && wordCount <= 2) {
+      const seen = new Set<string>();
+      const appCandidates: { name: string; target: string; badge: 'APP' | 'SISTEM' }[] = [];
+      for (const sys of BUILTIN_SYSTEM_APPS) {
+        const key = sys.name.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          appCandidates.push({ ...sys, badge: 'SISTEM' });
+        }
+      }
+      for (const app of quickApps) {
+        const key = app.name.trim().toLowerCase();
+        if (key && !seen.has(key)) {
+          seen.add(key);
+          appCandidates.push({ name: app.name, target: app.target, badge: 'APP' });
+        }
+      }
+      const matchedApps = appCandidates
+        .filter(
+          (a) =>
+            a.name.toLowerCase().includes(lower) || a.target.toLowerCase().includes(lower)
+        )
+        .sort((a, b) => {
+          const aStart = Number(a.name.toLowerCase().startsWith(lower));
+          const bStart = Number(b.name.toLowerCase().startsWith(lower));
+          if (aStart !== bStart) return bStart - aStart;
+          return a.name.length - b.name.length;
+        });
+
+      for (const a of matchedApps) {
+        if (items.length >= 5) break;
+        items.push({
+          id: `palette-app-${a.name.toLowerCase()}`,
+          kind: 'app',
+          badge: a.badge,
+          title: a.name,
+          subtitle:
+            a.badge === 'SISTEM'
+              ? 'Enter untuk buka utilitas Windows (0 ms)'
+              : 'Enter untuk buka aplikasi lokal (0 ms)',
+          target: a.target,
+          startsWithMatch: a.name.toLowerCase().startsWith(lower),
+        });
+      }
+    }
+
+    return items.slice(0, 5);
+  }, [aiInput, drawerTab, quickApps, routinesSummary, toolsState.snippets]);
+
+  useEffect(() => {
+    if (paletteItems.length === 0) {
+      setPaletteIndex(-1);
+      return;
+    }
+    const q = aiInput.trim();
+    const wordCount = q.split(/\s+/).filter(Boolean).length;
+    const first = paletteItems[0];
+    if (first.kind === 'math' || (wordCount <= 2 && !q.includes('?') && first.startsWithMatch)) {
+      setPaletteIndex(0);
+    } else {
+      setPaletteIndex(-1);
+    }
+  }, [aiInput, paletteItems]);
+
+  const executePaletteItem = (item: PaletteItem) => {
+    if (item.kind === 'math') {
+      if (onWriteClipboard) {
+        onWriteClipboard(item.copyValue);
+      } else {
+        navigator.clipboard?.writeText(item.copyValue).catch(() => {});
+      }
+      onNotifyIsland?.(`HASIL DISALIN · ${item.copyValue}`, 'good');
+      setAiInput('');
+      return;
+    }
+    if (item.kind === 'routine') {
+      onRunRoutineById?.(item.routineId);
+      setAiInput('');
+      setExpanded(false);
+      return;
+    }
+    if (item.kind === 'snippet') {
+      if (onWriteClipboard) {
+        onWriteClipboard(item.copyValue);
+      } else {
+        navigator.clipboard?.writeText(item.copyValue).catch(() => {});
+      }
+      onNotifyIsland?.(`DISALIN · ${item.title.toUpperCase()}`, 'good');
+      setAiInput('');
+      setExpanded(false);
+      return;
+    }
+    if (item.kind === 'app') {
+      if (onLaunchApp) {
+        onLaunchApp(item.target, item.title);
+      } else {
+        void onRunAiPrompt(`Buka ${item.title}`);
+      }
+      setAiInput('');
+      setExpanded(false);
+    }
   };
 
   const handleAiSubmit = async (e: React.FormEvent) => {
@@ -1973,7 +2213,52 @@ export function DynamicIsland({
                     ref={aiListRef}
                     className="h-[132px] overflow-y-auto space-y-1.5 pr-0.5 rounded-[4px] border border-[#272723] bg-[#0B0B0A] p-2"
                   >
-                    {recentAiMessages.length === 0 ? (
+                    {paletteItems.length > 0 ? (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[9px] font-mono-num text-[#9E998E] pb-0.5">
+                          <span className="font-bold text-[var(--accent)]">
+                            PERINTAH LOKAL · 0 MS · 0 TOKEN
+                          </span>
+                          <span>↑↓ pilih · Shift+Enter: AI</span>
+                        </div>
+                        {paletteItems.map((item, idx) => {
+                          const selected = idx === paletteIndex;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onMouseEnter={() => setPaletteIndex(idx)}
+                              onClick={() => executePaletteItem(item)}
+                              className={`w-full flex items-center justify-between gap-2 px-2 py-1 rounded-[4px] border text-left cursor-pointer transition-colors ${
+                                selected
+                                  ? 'border-[var(--accent)] bg-[#191913]'
+                                  : 'border-[#272723] bg-[#121210] hover:border-[#4A4940]'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[11px] font-bold text-[#F5F2EB] truncate">
+                                  {item.title}
+                                </p>
+                                <p className="text-[9px] text-[#9E998E] truncate">
+                                  {item.subtitle}
+                                </p>
+                              </div>
+                              <span
+                                className={`font-mono-num text-[9px] font-extrabold px-1.5 py-0.5 rounded-[3px] shrink-0 ${
+                                  item.kind === 'math'
+                                    ? 'bg-[#10291B] text-[#39FF88] border border-[#39FF88]/40'
+                                    : selected
+                                      ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                                      : 'bg-[#1B1B18] text-[#B5B0A4] border border-[#2E2E29]'
+                                }`}
+                              >
+                                {item.badge}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : recentAiMessages.length === 0 ? (
                       <div className="h-full flex flex-col justify-between gap-2">
                         <p className="text-[11px] text-[#B5B0A4] leading-snug">
                           Tanya AI, hitung cepat, cek cuaca live, cari di Google, atau buka aplikasi.
@@ -2060,7 +2345,32 @@ export function DynamicIsland({
                       type="text"
                       value={aiInput}
                       onChange={(e) => setAiInput(e.target.value)}
-                      placeholder="Tanya, hitung, cuaca, buka app..."
+                      onKeyDown={(e) => {
+                        if (paletteItems.length === 0) return;
+                        if (e.key === 'ArrowDown') {
+                          e.preventDefault();
+                          setPaletteIndex((prev) =>
+                            prev + 1 >= paletteItems.length ? 0 : prev + 1
+                          );
+                        } else if (e.key === 'ArrowUp') {
+                          e.preventDefault();
+                          setPaletteIndex((prev) =>
+                            prev <= -1 ? paletteItems.length - 1 : prev - 1
+                          );
+                        } else if (
+                          e.key === 'Enter' &&
+                          !e.shiftKey &&
+                          paletteIndex >= 0 &&
+                          paletteItems[paletteIndex]
+                        ) {
+                          e.preventDefault();
+                          executePaletteItem(paletteItems[paletteIndex]);
+                        } else if (e.key === 'Tab') {
+                          e.preventDefault();
+                          executePaletteItem(paletteItems[Math.max(0, paletteIndex)]);
+                        }
+                      }}
+                      placeholder="Cari app, hitung, snippet, atau tanya AI..."
                       className="flex-1 min-w-0 rounded-[4px] bg-[#0B0B0A] border border-[#383732] focus:border-[var(--accent)] px-2.5 py-1.5 text-xs text-[#F5F2EB] placeholder:text-[#7F7B71]"
                     />
                     <button
@@ -2468,6 +2778,19 @@ export function DynamicIsland({
                               >
                                 {miniCopiedId === entry.id ? '✓ Tersalin' : entry.text.replace(/\s+/g, ' ')}
                               </button>
+                              {onAskAiClipboard && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onAskAiClipboard(entry.text);
+                                    setExpanded(false);
+                                  }}
+                                  title="Bawa teks ini ke Asisten AI"
+                                  className="px-1.5 py-0.5 rounded-[3px] border border-[var(--accent)]/60 bg-[#181815] hover:bg-[var(--accent)] font-mono-num text-[9px] font-bold text-[var(--accent)] hover:text-[var(--accent-ink)] cursor-pointer shrink-0"
+                                >
+                                  AI
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() =>

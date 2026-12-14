@@ -1448,6 +1448,33 @@ fn toggle_island(app: AppHandle) -> Result<bool, String> {
     Ok(false)
 }
 
+#[tauri::command]
+fn set_island_visible(app: AppHandle, visible: bool) -> Result<bool, String> {
+    if let Some(island) = app.get_webview_window("island") {
+        if !visible {
+            if island.is_visible().unwrap_or(false) {
+                let _ = island.hide();
+                let _ = app.emit("gestry://island-visibility", false);
+            }
+            return Ok(false);
+        }
+        let layout = app
+            .try_state::<IslandLayoutState>()
+            .and_then(|s| s.0.lock().ok().map(|g| g.clone()))
+            .unwrap_or_else(|| IslandLayout {
+                mode: "collapsed".to_string(),
+                position: "top_center".to_string(),
+                monitor_index: None,
+            });
+        position_island(&island, &layout.mode, &layout.position, layout.monitor_index);
+        let _ = island.show();
+        let _ = island.set_always_on_top(true);
+        let _ = app.emit("gestry://island-visibility", true);
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -1581,6 +1608,7 @@ pub fn run() {
             show_dashboard,
             hide_dashboard,
             toggle_island,
+            set_island_visible,
             set_global_shortcuts,
             get_windows_autostart,
             set_windows_autostart,

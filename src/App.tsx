@@ -108,8 +108,10 @@ import {
   pickScreenColor,
   scrollWindowsOS,
   setGlobalShortcuts,
+  setIslandVisibleWindow,
   setKeepAwake,
   setWindowsVolume,
+  showDashboardWindow,
   toggleIslandWindow,
   toggleWindowsMute,
   writeClipboardText,
@@ -152,6 +154,31 @@ function detectMediaSource(sourceApp: string, title: string, artist: string): st
     ?.trim();
   if (cleaned) return cleaned.slice(0, 14).toUpperCase();
   return 'MEDIA';
+}
+
+function isMeetingWindowTitle(rawTitle: string): boolean {
+  const clean = rawTitle.trim().toLowerCase();
+  if (!clean || clean.includes('gestry')) return false;
+  if (
+    clean.includes('zoom meeting') ||
+    clean.includes('zoom workplace') ||
+    clean.includes('zoom webinar') ||
+    clean.includes('google meet') ||
+    clean.startsWith('meet - ') ||
+    clean.includes(' · google meet') ||
+    clean.includes('microsoft teams') ||
+    clean.includes('obs studio') ||
+    /\bobs\s+\d+\./i.test(clean) ||
+    clean.includes('webex') ||
+    clean.includes('jitsi meet') ||
+    clean.includes('streamlabs') ||
+    clean.includes('nvidia broadcast') ||
+    clean.includes('camo studio') ||
+    clean.includes('loom')
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export default function App() {
@@ -209,6 +236,11 @@ export default function App() {
   const [aiMessages, setAiMessages] = useState<AiChatMessage[]>([]);
   const [lastAiResult, setLastAiResult] = useState<AiCommandResult | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [pendingAiContext, setPendingAiContext] = useState<{
+    id: number;
+    source: 'Clipboard' | 'OCR Layar';
+    text: string;
+  } | null>(null);
   const [islandEvent, setIslandEvent] = useState<IslandEvent | null>(null);
   const [systemStatus, setSystemStatus] = useState<SystemStatusSummary>({
     batteryPercent: null,
@@ -249,7 +281,7 @@ export default function App() {
   const cameraControlRef = useRef<{
     status: CameraStatus;
     start: () => void;
-    stop: () => void;
+    stop: (reason?: 'user' | 'auto_yield') => void;
   }>({ status: 'off', start: () => {}, stop: () => {} });
   const lastSmtcKeyRef = useRef('');
   const lastSmtcPlayingRef = useRef<boolean | null>(null);
@@ -296,6 +328,10 @@ export default function App() {
     liveSourceLabel,
   ]);
   const recentAiMessages = useMemo(() => aiMessages.slice(-4), [aiMessages]);
+  const routinesSummary = useMemo(
+    () => settings.routines.map((r) => ({ id: r.id, name: r.name, appCount: r.apps.length })),
+    [settings.routines]
+  );
   const effectiveAudioPlaying = Boolean(smtcActive && winMedia?.isPlaying);
   const effectiveTrackProgressSec =
     smtcActive && winMedia ? winMedia.positionSec : 0;
@@ -340,8 +376,27 @@ export default function App() {
   const hydrationElapsedRef = useRef(0);
   const isAwayRef = useRef(false);
   const dashboardVisibleRef = useRef(!inTauri);
+  const islandVisibleRef = useRef(islandVisible);
+  islandVisibleRef.current = islandVisible;
+  const islandInteractiveRef = useRef(false);
+  const onBatteryRef = useRef(false);
+  const fullscreenSilencedRef = useRef(false);
+  const islandWasVisibleBeforeFullscreenRef = useRef(false);
+  const autoYieldedCameraRef = useRef(false);
+  const nonMeetingSinceRef = useRef<number | null>(null);
   const pendingActiveSecRef = useRef(0);
   const lastEmittedPayloadRef = useRef<IslandStatePayload | null>(null);
+
+  useEffect(() => {
+    if (!inTauri || settings.autoSilenceFullscreen || !fullscreenSilencedRef.current) return;
+    fullscreenSilencedRef.current = false;
+    if (islandWasVisibleBeforeFullscreenRef.current) {
+      islandWasVisibleBeforeFullscreenRef.current = false;
+      setIslandVisibleWindow(true).then((vis) => {
+        if (typeof vis === 'boolean') setIslandVisible(vis);
+      });
+    }
+  }, [inTauri, settings.autoSilenceFullscreen]);
 
   useEffect(() => {
     if (!inTauri) return;
@@ -417,7 +472,7 @@ export default function App() {
 
       const firstDue = due[0];
       pushIslandEvent(`PENGINGAT · ${firstDue.label.toUpperCase()}`, 'volt', 6500);
-      if (settingsRef.current.soundEnabled) playFocusDone();
+      if (settingsRef.current.soundEnabled && !fullscreenSilencedRef.current) playFocusDone();
       setTodayLog((prev) => ({
         ...prev,
         recentActions: [
@@ -810,10 +865,21 @@ export default function App() {
     };
   }, [inTauri, pushIslandEvent]);
 
-  // Scan Start Menu apps + monitor real Windows TWS Bluetooth, Wi-Fi & active window Watchdog
+  const appendLog = useCallback((title: string, detail: string) => {
+    setTodayLog((prev) => ({
+      ...prev,
+      recentActions: [
+        { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, title, detail, timestamp: Date.now() },
+        ...prev.recentActions,
+      ].slice(0, 20),
+    }));
+  }, []);
+
+  // Scan Start Menu apps + monitor real Windows TWS Bluetooth, Wi-Fi, Fullscreen & Auto-Yield (Adaptive Polling)
   useEffect(() => {
     if (!inTauri) return;
     let alive = true;
+    let timerId: number | null = null;
 
     listInstalledApps().then((apps) => {
       if (alive) setInstalledApps(apps);
@@ -821,6 +887,25 @@ export default function App() {
     listMonitors().then((list) => {
       if (alive) setMonitors(list);
     });
+
+    const getNextPulseDelay = () => {
+      if (
+        islandInteractiveRef.current ||
+        dashboardVisibleRef.current ||
+        focusActiveRef.current ||
+        isAudioPlayingRef.current ||
+        cameraControlRef.current.status === 'ready'
+      ) {
+        return 1500;
+      }
+      if (fullscreenSilencedRef.current || settingsRef.current.autoSilenceFullscreen) {
+        return 2500;
+      }
+      if (!islandVisibleRef.current) {
+        return 5000;
+      }
+      return onBatteryRef.current ? 4500 : 3500;
+    };
 
     const pollPulse = async () => {
       const pulse = await getWindowsSystemPulse();
@@ -875,6 +960,8 @@ export default function App() {
         netDownKbps: pulse.netDownKbps ?? null,
         netUpKbps: pulse.netUpKbps ?? null,
       };
+      onBatteryRef.current = pulse.batteryPercent !== null && !pulse.isCharging;
+
       setSystemStatus((prev) =>
         prev.batteryPercent === nextStatus.batteryPercent &&
         prev.isCharging === nextStatus.isCharging &&
@@ -894,6 +981,30 @@ export default function App() {
           : nextStatus
       );
 
+      const curSettings = settingsRef.current;
+
+      // 0. Optional Fullscreen Auto-Silence
+      const shouldSilenceFullscreen = Boolean(
+        curSettings.autoSilenceFullscreen && pulse.isFullscreenActive
+      );
+      if (shouldSilenceFullscreen && !fullscreenSilencedRef.current) {
+        fullscreenSilencedRef.current = true;
+        islandWasVisibleBeforeFullscreenRef.current = islandVisibleRef.current;
+        if (islandVisibleRef.current) {
+          setIslandVisibleWindow(false).then((vis) => {
+            if (alive && typeof vis === 'boolean') setIslandVisible(vis);
+          });
+        }
+      } else if (!shouldSilenceFullscreen && fullscreenSilencedRef.current) {
+        fullscreenSilencedRef.current = false;
+        if (islandWasVisibleBeforeFullscreenRef.current) {
+          islandWasVisibleBeforeFullscreenRef.current = false;
+          setIslandVisibleWindow(true).then((vis) => {
+            if (alive && typeof vis === 'boolean') setIslandVisible(vis);
+          });
+        }
+      }
+
       // 1. Real TWS / Bluetooth / Speaker audio output alerts
       const rawAudio = pulse.audioDeviceName.trim();
       if (rawAudio) {
@@ -904,7 +1015,7 @@ export default function App() {
           const shortName = rawAudio.replace(/\s+Hands-Free.*$/i, '').slice(0, 24).toUpperCase();
           if (pulse.audioIsWireless) {
             pushIslandEvent(`TWS TERSAMBUNG · ${shortName}`, 'good', 4200);
-            if (settingsRef.current.soundEnabled) playGestureChime();
+            if (curSettings.soundEnabled && !fullscreenSilencedRef.current) playGestureChime();
           } else {
             pushIslandEvent(`AUDIO · ${shortName}`, 'warn', 3200);
           }
@@ -954,7 +1065,7 @@ export default function App() {
           if (pulse.isCharging) {
             lowBatteryAlertedRef.current = false;
             pushIslandEvent(`CHARGER TERSAMBUNG · ${pct}%`, 'good', 3600);
-            if (settingsRef.current.soundEnabled) playGestureChime();
+            if (curSettings.soundEnabled && !fullscreenSilencedRef.current) playGestureChime();
           } else {
             pushIslandEvent(`MODE BATERAI · ${pct}%`, 'warn', 3200);
           }
@@ -963,7 +1074,7 @@ export default function App() {
           if (!lowBatteryAlertedRef.current) {
             lowBatteryAlertedRef.current = true;
             pushIslandEvent(`BATERAI RENDAH · ${pct}%`, 'danger', 4500);
-            if (settingsRef.current.soundEnabled) playPeekAlertChime();
+            if (curSettings.soundEnabled && !fullscreenSilencedRef.current) playPeekAlertChime();
           }
         } else if (pct > 25 || pulse.isCharging) {
           lowBatteryAlertedRef.current = false;
@@ -971,7 +1082,6 @@ export default function App() {
       }
 
       // 5. Smart Focus Watchdog
-      const curSettings = settingsRef.current;
       if (focusActiveRef.current && curSettings.focusWatchdogEnabled) {
         const titleLower = pulse.activeWindowTitle.trim().toLowerCase();
         const isDistracting =
@@ -985,7 +1095,7 @@ export default function App() {
           setFocusDistracted(true);
           const now = Date.now();
           if (!wasDistractedRef.current || now - lastWatchdogChimeRef.current > 12000) {
-            if (curSettings.soundEnabled) playPeekAlertChime();
+            if (curSettings.soundEnabled && !fullscreenSilencedRef.current) playPeekAlertChime();
             lastWatchdogChimeRef.current = now;
           }
           wasDistractedRef.current = true;
@@ -998,15 +1108,49 @@ export default function App() {
         wasDistractedRef.current = false;
         setFocusDistracted(false);
       }
+
+      // 6. Auto-Yield Camera on Meeting / Capture Apps
+      const activeTitle = pulse.activeWindowTitle.trim();
+      const inMeeting = isMeetingWindowTitle(activeTitle);
+      if (curSettings.autoYieldCameraOnMeeting) {
+        if (inMeeting && cameraControlRef.current.status === 'ready') {
+          autoYieldedCameraRef.current = true;
+          nonMeetingSinceRef.current = null;
+          cameraControlRef.current.stop('auto_yield');
+          pushIslandEvent('KAMERA DIJEDA (RAPAT)', 'warn', 3800);
+          appendLog('Auto-Yield Kamera', 'Kamera dilepas sementara untuk rapat/rekaman');
+        } else if (autoYieldedCameraRef.current) {
+          if (inMeeting) {
+            nonMeetingSinceRef.current = null;
+          } else if (activeTitle) {
+            if (nonMeetingSinceRef.current === null) {
+              nonMeetingSinceRef.current = Date.now();
+            } else if (Date.now() - nonMeetingSinceRef.current >= 4500) {
+              autoYieldedCameraRef.current = false;
+              nonMeetingSinceRef.current = null;
+              cameraControlRef.current.start();
+              pushIslandEvent('KAMERA AKTIF KEMBALI', 'good', 2800);
+            }
+          }
+        }
+      } else if (autoYieldedCameraRef.current) {
+        autoYieldedCameraRef.current = false;
+        nonMeetingSinceRef.current = null;
+      }
     };
 
-    pollPulse();
-    const id = window.setInterval(pollPulse, 1500);
+    const runLoop = async () => {
+      await pollPulse();
+      if (!alive) return;
+      timerId = window.setTimeout(runLoop, getNextPulseDelay());
+    };
+
+    runLoop();
     return () => {
       alive = false;
-      window.clearInterval(id);
+      if (timerId !== null) window.clearTimeout(timerId);
     };
-  }, [inTauri, pushIslandEvent]);
+  }, [appendLog, inTauri, pushIslandEvent]);
 
   useEffect(() => {
     const hasToggleBinding = Object.values(settings.gestureBindings).includes('toggle_air_gesture');
@@ -1032,26 +1176,31 @@ export default function App() {
     [focusActive, focusSessionActive]
   );
 
-  const appendLog = useCallback((title: string, detail: string) => {
-    setTodayLog((prev) => ({
-      ...prev,
-      recentActions: [
-        { id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, title, detail, timestamp: Date.now() },
-        ...prev.recentActions,
-      ].slice(0, 20),
-    }));
-  }, []);
-
-  // Sync initial Windows volume + poll live Spotify / Windows SMTC media session
+  // Sync initial Windows volume + adaptive poll for Spotify / Windows SMTC media session
   useEffect(() => {
     if (!inTauri) return;
     let alive = true;
+    let timerId: number | null = null;
 
     getWindowsVolume().then((vol) => {
       if (alive && typeof vol === 'number') {
         setVolumePercent(vol);
       }
     });
+
+    const getNextMediaDelay = () => {
+      if (
+        winMediaRef.current?.isPlaying ||
+        islandInteractiveRef.current ||
+        dashboardVisibleRef.current
+      ) {
+        return 1500;
+      }
+      if (winMediaRef.current?.active) {
+        return 3500;
+      }
+      return 4500;
+    };
 
     const syncMedia = async () => {
       const info = await getWindowsMediaSession();
@@ -1094,11 +1243,16 @@ export default function App() {
       }
     };
 
-    syncMedia();
-    const id = window.setInterval(syncMedia, 1500);
+    const runMediaLoop = async () => {
+      await syncMedia();
+      if (!alive) return;
+      timerId = window.setTimeout(runMediaLoop, getNextMediaDelay());
+    };
+
+    runMediaLoop();
     return () => {
       alive = false;
-      window.clearInterval(id);
+      if (timerId !== null) window.clearTimeout(timerId);
     };
   }, [inTauri, pushIslandEvent]);
 
@@ -1252,6 +1406,46 @@ export default function App() {
       pushIslandEvent(`MENJALANKAN: ${targetRoutine.name.toUpperCase()}`, 'volt', 3000);
     },
     [appendLog, pushIslandEvent, updateSettings]
+  );
+
+  const handleLaunchAppDirect = useCallback(
+    async (target: string, displayName?: string) => {
+      const clean = target.trim();
+      if (!clean) return;
+      const label = (displayName || clean).toUpperCase();
+      if (!inTauri) {
+        pushIslandEvent(`BUKA APP HANYA DI DESKTOP: ${label}`, 'warn', 2400);
+        return;
+      }
+      const opened = await launchAppTarget(clean);
+      if (opened) {
+        if (settingsRef.current.soundEnabled && !fullscreenSilencedRef.current) {
+          playGestureChime();
+        }
+        appendLog('Buka Aplikasi Cepat', displayName || clean);
+        pushIslandEvent(`MEMBUKA · ${label}`, 'good', 2400);
+      } else {
+        pushIslandEvent(`APP TIDAK DITEMUKAN: ${label}`, 'warn', 2600);
+      }
+    },
+    [appendLog, inTauri, pushIslandEvent]
+  );
+
+  const handleAskAiWithClipboard = useCallback(
+    (text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+      setPendingAiContext({
+        id: Date.now(),
+        source: 'Clipboard',
+        text: clean.slice(0, 2000),
+      });
+      setActiveView('ai');
+      if (inTauri) {
+        showDashboardWindow();
+      }
+    },
+    [inTauri]
   );
 
   const handleToggleFocus = useCallback(() => {
@@ -1607,7 +1801,11 @@ export default function App() {
     [runAction]
   );
 
-  const stopCamera = useCallback(() => {
+  const stopCamera = useCallback((reason: 'user' | 'auto_yield' = 'user') => {
+    if (reason === 'user') {
+      autoYieldedCameraRef.current = false;
+      nonMeetingSinceRef.current = null;
+    }
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     setMediaStream(null);
@@ -1627,6 +1825,8 @@ export default function App() {
 
   const startCamera = useCallback(async () => {
     if (cameraStatus === 'loading' || cameraStatus === 'ready') return;
+    autoYieldedCameraRef.current = false;
+    nonMeetingSinceRef.current = null;
     setCameraError(null);
     setPreviewMood(null);
     setCameraStatus('loading');
@@ -1645,6 +1845,19 @@ export default function App() {
           facingMode: 'user',
         },
         audio: false,
+      });
+
+      const videoTrack = stream.getVideoTracks()[0];
+      videoTrack?.addEventListener('ended', () => {
+        if (streamRef.current !== stream) return;
+        if (settingsRef.current.autoYieldCameraOnMeeting) {
+          autoYieldedCameraRef.current = true;
+          nonMeetingSinceRef.current = null;
+          cameraControlRef.current.stop('auto_yield');
+          pushIslandEvent('KAMERA DILEPAS UNTUK APP LAIN', 'warn', 3600);
+        } else {
+          cameraControlRef.current.stop('user');
+        }
       });
 
       streamRef.current = stream;
@@ -1913,7 +2126,7 @@ export default function App() {
   useEffect(() => {
     if (!settings.eyeBreakEnabled && !settings.hydrationEnabled) return;
     const timer = window.setInterval(() => {
-      if (isAwayRef.current) return;
+      if (isAwayRef.current || fullscreenSilencedRef.current) return;
 
       if (settings.eyeBreakEnabled && !eyeBreakActive) {
         eyeBreakElapsedRef.current += 5;
@@ -2037,6 +2250,8 @@ export default function App() {
     toolsState,
     keepAwakeEnabled,
     livePickingColor,
+    quickApps: installedApps,
+    routinesSummary,
   };
 
   const islandPayloadRef = useRef(islandPayload);
@@ -2080,6 +2295,10 @@ export default function App() {
     onSkipEyeBreak: () => void;
     onWriteClipboard: (text: string) => void;
     onPickScreenColor: () => Promise<string | null>;
+    onLaunchApp: (target: string, name?: string) => void;
+    onRunRoutineById: (id: string) => void;
+    onAskAiClipboard: (text: string) => void;
+    onIslandInteraction: (active: boolean) => void;
     onNotifyIsland: (label: string, tone?: IslandEvent['tone']) => void;
   } | null>(null);
 
@@ -2121,6 +2340,12 @@ export default function App() {
     onSkipEyeBreak: handleSkipEyeBreak,
     onWriteClipboard: handleWriteClipboardText,
     onPickScreenColor: handlePickScreenColor,
+    onLaunchApp: handleLaunchAppDirect,
+    onRunRoutineById: (id) => handleRunRoutine(id),
+    onAskAiClipboard: handleAskAiWithClipboard,
+    onIslandInteraction: (active) => {
+      islandInteractiveRef.current = active;
+    },
     onNotifyIsland: (label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200),
   };
 
@@ -2289,6 +2514,18 @@ export default function App() {
         case 'pick_screen_color':
           h.onPickScreenColor();
           break;
+        case 'launch_app':
+          h.onLaunchApp(action.target, action.name);
+          break;
+        case 'run_routine':
+          h.onRunRoutineById(action.id);
+          break;
+        case 'ask_ai_clipboard':
+          h.onAskAiClipboard(action.text);
+          break;
+        case 'island_interaction':
+          h.onIslandInteraction(action.active);
+          break;
         case 'notify_island':
           h.onNotifyIsland(action.label, action.tone);
           break;
@@ -2394,6 +2631,8 @@ export default function App() {
           toolsState={toolsState}
           keepAwakeEnabled={keepAwakeEnabled}
           livePickingColor={livePickingColor}
+          quickApps={installedApps}
+          routinesSummary={routinesSummary}
           onClearAiChat={handleClearAiChat}
           onToggleCamera={() => (cameraStatus === 'ready' ? stopCamera() : startCamera())}
           onTogglePause={() => setIsPaused((p) => !p)}
@@ -2431,6 +2670,9 @@ export default function App() {
           onSkipEyeBreak={handleSkipEyeBreak}
           onWriteClipboard={handleWriteClipboardText}
           onPickScreenColor={handlePickScreenColor}
+          onLaunchApp={handleLaunchAppDirect}
+          onRunRoutineById={(id) => handleRunRoutine(id)}
+          onAskAiClipboard={handleAskAiWithClipboard}
           onNotifyIsland={(label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200)}
         />
       )}
@@ -2694,6 +2936,7 @@ export default function App() {
                 onCaptureScreenshot={inTauri ? handleCaptureScreenshot : undefined}
                 onCaptureRegion={inTauri ? handleCaptureRegion : undefined}
                 onRunOcr={inTauri ? handleRunOcr : undefined}
+                onAskAiWithText={handleAskAiWithClipboard}
                 onNotifyIsland={(label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200)}
               />
             )}
@@ -2746,6 +2989,8 @@ export default function App() {
                 onUpdateAiConfig={handleUpdateAiConfig}
                 onReadClipboardText={handleReadClipboardForAi}
                 onCaptureOcrText={inTauri ? handleCaptureOcrForAi : undefined}
+                prefilledContext={pendingAiContext}
+                onConsumePrefilledContext={() => setPendingAiContext(null)}
               />
             )}
 

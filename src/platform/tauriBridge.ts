@@ -48,6 +48,7 @@ export interface WindowsSystemPulse {
   cpuPercent: number | null;
   netDownKbps: number | null;
   netUpKbps: number | null;
+  isFullscreenActive?: boolean;
 }
 
 export interface ClipboardUpdate {
@@ -105,6 +106,8 @@ export interface IslandStatePayload {
   toolsState: ToolsWorkspaceState;
   keepAwakeEnabled: boolean;
   livePickingColor: string | null;
+  quickApps: InstalledApp[];
+  routinesSummary: { id: string; name: string; appCount: number }[];
 }
 
 export interface DroppedFileInfo {
@@ -157,6 +160,10 @@ export type IslandActionMessage =
   | { type: 'skip_eye_break' }
   | { type: 'write_clipboard'; text: string }
   | { type: 'pick_screen_color' }
+  | { type: 'launch_app'; target: string; name?: string }
+  | { type: 'run_routine'; id: string }
+  | { type: 'ask_ai_clipboard'; text: string }
+  | { type: 'island_interaction'; active: boolean }
   | { type: 'notify_island'; label: string; tone?: IslandEvent['tone'] };
 
 const EVENT_ISLAND_STATE = 'gestry://island-state';
@@ -277,6 +284,15 @@ export async function toggleIslandWindow(): Promise<boolean | null> {
   if (!isTauriRuntime()) return null;
   try {
     return await invoke<boolean>('toggle_island');
+  } catch {
+    return null;
+  }
+}
+
+export async function setIslandVisibleWindow(visible: boolean): Promise<boolean | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<boolean>('set_island_visible', { visible });
   } catch {
     return null;
   }

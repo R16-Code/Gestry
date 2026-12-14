@@ -43,6 +43,8 @@ interface AiAssistantViewProps {
   onUpdateAiConfig: (config: AiConfig) => void;
   onReadClipboardText?: () => Promise<string | null>;
   onCaptureOcrText?: () => Promise<string | null>;
+  prefilledContext?: { id: number; source: 'Clipboard' | 'OCR Layar'; text: string } | null;
+  onConsumePrefilledContext?: () => void;
 }
 
 export function AiAssistantView({
@@ -56,6 +58,8 @@ export function AiAssistantView({
   onUpdateAiConfig,
   onReadClipboardText,
   onCaptureOcrText,
+  prefilledContext,
+  onConsumePrefilledContext,
 }: AiAssistantViewProps) {
   const inTauri = isTauriRuntime();
   const hasSavedKey = Boolean(aiConfig.apiKey.trim());
@@ -87,6 +91,16 @@ export function AiAssistantView({
   useEffect(() => {
     setDraftAi(aiConfig);
   }, [aiConfig]);
+
+  useEffect(() => {
+    if (!prefilledContext) return;
+    setAttachedContext({
+      source: prefilledContext.source,
+      text: prefilledContext.text,
+    });
+    setContextNotice(null);
+    onConsumePrefilledContext?.();
+  }, [onConsumePrefilledContext, prefilledContext]);
 
   const providerMeta = AI_PROVIDERS[draftAi.provider];
 

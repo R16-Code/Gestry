@@ -1,4 +1,4 @@
-import {
+import type {
   FaceDetector,
   FilesetResolver,
   HandLandmarker,
@@ -20,8 +20,16 @@ export class VisionEngine {
   private faceInitPromise: Promise<void> | null = null;
   private handInitPromise: Promise<void> | null = null;
   private wasmFileset: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>> | null = null;
+  private visionModulePromise: Promise<typeof import('@mediapipe/tasks-vision')> | null = null;
   private lastTimestamp = -1;
   private lastFaces: FaceBox[] = [];
+
+  private loadVisionModule() {
+    if (!this.visionModulePromise) {
+      this.visionModulePromise = import('@mediapipe/tasks-vision');
+    }
+    return this.visionModulePromise;
+  }
 
   async initFace(onStatus?: (msg: string) => void): Promise<void> {
     if (this.faceDetector) return;
@@ -29,7 +37,10 @@ export class VisionEngine {
 
     this.faceInitPromise = (async () => {
       onStatus?.('Menyiapkan runtime lokal MediaPipe...');
-      this.wasmFileset = await FilesetResolver.forVisionTasks(WASM_ROOT);
+      const { FaceDetector, FilesetResolver } = await this.loadVisionModule();
+      if (!this.wasmFileset) {
+        this.wasmFileset = await FilesetResolver.forVisionTasks(WASM_ROOT);
+      }
       onStatus?.('Memuat detektor multi-wajah ringan (230 KB)...');
       this.faceDetector = await FaceDetector.createFromOptions(this.wasmFileset, {
         baseOptions: {
@@ -41,6 +52,7 @@ export class VisionEngine {
         minSuppressionThreshold: 0.35,
       });
     })().catch(async () => {
+      const { FaceDetector, FilesetResolver } = await this.loadVisionModule();
       if (!this.wasmFileset) {
         this.wasmFileset = await FilesetResolver.forVisionTasks(WASM_ROOT);
       }
@@ -63,6 +75,7 @@ export class VisionEngine {
     if (this.handInitPromise) return this.handInitPromise;
 
     this.handInitPromise = (async () => {
+      const { HandLandmarker, FilesetResolver } = await this.loadVisionModule();
       if (!this.wasmFileset) {
         this.wasmFileset = await FilesetResolver.forVisionTasks(WASM_ROOT);
       }
@@ -79,6 +92,7 @@ export class VisionEngine {
         minTrackingConfidence: 0.5,
       });
     })().catch(async () => {
+      const { HandLandmarker, FilesetResolver } = await this.loadVisionModule();
       if (!this.wasmFileset) {
         this.wasmFileset = await FilesetResolver.forVisionTasks(WASM_ROOT);
       }

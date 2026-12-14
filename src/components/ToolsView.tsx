@@ -14,6 +14,7 @@ interface ToolsViewProps {
   onCaptureScreenshot?: () => void;
   onCaptureRegion?: () => void;
   onRunOcr?: () => void;
+  onAskAiWithText?: (text: string) => void;
   onNotifyIsland: (label: string, tone?: IslandEvent['tone']) => void;
 }
 
@@ -37,6 +38,7 @@ export function ToolsView({
   onCaptureScreenshot,
   onCaptureRegion,
   onRunOcr,
+  onAskAiWithText,
   onNotifyIsland,
 }: ToolsViewProps) {
   const [checkDraft, setCheckDraft] = useState('');
@@ -619,6 +621,16 @@ export function ToolsView({
                         >
                           + Snippet
                         </button>
+                        {onAskAiWithText && (
+                          <button
+                            type="button"
+                            onClick={() => onAskAiWithText(entry.text)}
+                            title="Lampirkan teks ini ke Asisten AI"
+                            className="brutal-btn min-h-[28px] px-2 rounded-[5px] hover:border-[var(--accent)] hover:text-[var(--accent)] text-[10px] font-semibold cursor-pointer"
+                          >
+                            Tanya AI
+                          </button>
+                        )}
                         <button
                           type="button"
                           aria-label="Hapus riwayat"
