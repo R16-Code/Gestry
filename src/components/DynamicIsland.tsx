@@ -7,6 +7,7 @@ import { fileToThumbnailDataUrl, formatBytes } from '../core/thumbnail';
 import type {
   AiChatMessage,
   AiProviderId,
+  AudioAppSession,
   CompanionState,
   EyeStyleId,
   GestureEvent,
@@ -20,6 +21,12 @@ import type {
   SystemStatusSummary,
   ToolsWorkspaceState,
 } from '../core/types';
+import {
+  isTauriRuntime,
+  listAudioSessions,
+  setAudioSessionMute,
+  setAudioSessionVolume,
+} from '../platform/tauriBridge';
 import { GestryEyes, type EyeEventReaction } from './GestryEyes';
 import {
   CameraIcon,
@@ -128,7 +135,91 @@ type PaletteItem =
       subtitle: string;
       target: string;
       startsWithMatch: boolean;
+    }
+  | {
+      id: string;
+      kind: 'action';
+      badge: 'AKSI';
+      title: string;
+      subtitle: string;
+      actionKey: string;
+      numberValue?: number;
+      startsWithMatch: boolean;
     };
+
+const BUILTIN_QUICK_ACTIONS: {
+  actionKey: string;
+  keywords: string[];
+  title: string;
+  subtitle: string;
+}[] = [
+  {
+    actionKey: 'toggle_pin_window',
+    keywords: ['pin', 'always on top', 'tempel', 'topmost'],
+    title: 'Pin / Lepas Jendela Always-on-Top',
+    subtitle: 'Kunci jendela aktif selalu di atas (0 ms)',
+  },
+  {
+    actionKey: 'open_mixer',
+    keywords: ['mixer', 'volume mixer', 'app volume'],
+    title: 'Buka Volume Mixer per Aplikasi',
+    subtitle: 'Atur volume & mute tiap aplikasi di Island',
+  },
+  {
+    actionKey: 'toggle_mute',
+    keywords: ['mute', 'bisu', 'unmute'],
+    title: 'Toggle Mute Speaker',
+    subtitle: 'Bisukan / nyalakan audio sistem Windows',
+  },
+  {
+    actionKey: 'run_ocr',
+    keywords: ['ocr', 'baca teks', 'salin teks'],
+    title: 'OCR Teks Layar (Offline)',
+    subtitle: 'Pilih area layar dan salin teks otomatis',
+  },
+  {
+    actionKey: 'capture_region',
+    keywords: ['capture', 'crop', 'area', 'snip'],
+    title: 'Capture Area ke Shelf',
+    subtitle: 'Potong area layar ke Shelf & Clipboard',
+  },
+  {
+    actionKey: 'capture_screenshot',
+    keywords: ['screenshot', 'tangkap layar', 'ss'],
+    title: 'Screenshot Layar Penuh',
+    subtitle: 'Tangkap seluruh layar ke Shelf & Clipboard',
+  },
+  {
+    actionKey: 'pick_color',
+    keywords: ['warna', 'color', 'pipet', 'eyedropper', 'hex'],
+    title: 'Ambil Warna Layar (Color Picker)',
+    subtitle: 'Klik piksel mana saja untuk salin kode HEX',
+  },
+  {
+    actionKey: 'toggle_awake',
+    keywords: ['awake', 'keep awake', 'layar nyala', 'anti sleep'],
+    title: 'Toggle Keep Awake',
+    subtitle: 'Tahan layar Windows tetap menyala',
+  },
+  {
+    actionKey: 'toggle_camera',
+    keywords: ['kamera', 'camera', 'webcam'],
+    title: 'Nyalakan / Matikan Kamera Gestry',
+    subtitle: 'Toggle pelacakan wajah & gestur udara',
+  },
+  {
+    actionKey: 'toggle_peek',
+    keywords: ['peek', 'anti intip', 'privasi'],
+    title: 'Toggle Peek Guard Anti-Intip',
+    subtitle: 'Aktifkan / matikan tirai proteksi multi-wajah',
+  },
+  {
+    actionKey: 'eye_break_now',
+    keywords: ['istirahat', 'mata', '20-20-20', 'break'],
+    title: 'Mulai Istirahat Mata Sekarang',
+    subtitle: 'Jalankan timer istirahat 20-20-20 seketika',
+  },
+];
 
 interface DynamicIslandProps {
   companionState: CompanionState;
@@ -222,6 +313,9 @@ interface DynamicIslandProps {
   onLaunchApp?: (target: string, name?: string) => void;
   onRunRoutineById?: (id: string) => void;
   onAskAiClipboard?: (text: string) => void;
+  onStartFocusMinutes?: (minutes: number) => void;
+  onTogglePinWindow?: () => void;
+  onUnpinAllWindows?: () => void;
   onNotifyIsland?: (label: string, tone?: IslandEvent['tone']) => void;
   onExpandedChange?: (expanded: boolean) => void;
   onWindowModeChange?: (mode: IslandWindowMode) => void;
@@ -333,6 +427,9 @@ export function DynamicIsland({
   onLaunchApp,
   onRunRoutineById,
   onAskAiClipboard,
+  onStartFocusMinutes,
+  onTogglePinWindow,
+  onUnpinAllWindows,
   onNotifyIsland,
   quickApps = [],
   routinesSummary = [],
@@ -349,6 +446,9 @@ export function DynamicIsland({
   const [shelfDraft, setShelfDraft] = useState('');
   const [aiInput, setAiInput] = useState('');
   const [paletteIndex, setPaletteIndex] = useState(-1);
+  const [showMixer, setShowMixer] = useState(false);
+  const [audioSessions, setAudioSessions] = useState<AudioAppSession[]>([]);
+  const [mixerLoading, setMixerLoading] = useState(false);
   const [copiedAiId, setCopiedAiId] = useState<string | null>(null);
   const [miniTool, setMiniTool] = useState<MiniToolTab>('notes');
   const [miniCheckDraft, setMiniCheckDraft] = useState('');
@@ -421,13 +521,36 @@ export function DynamicIsland({
   }, [expanded, onExpandedChange]);
 
   useEffect(() => {
-    if (!expanded) return;
+    if (!expanded) {
+      setShowMixer(false);
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setExpanded(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [expanded]);
+
+  useEffect(() => {
+    if (!expanded || drawerTab !== 'main' || !showMixer || !isTauriRuntime()) return;
+    let alive = true;
+    const refreshSessions = async (showSpinner = false) => {
+      if (showSpinner) setMixerLoading(true);
+      const list = await listAudioSessions();
+      if (!alive) return;
+      setAudioSessions(list);
+      if (showSpinner) setMixerLoading(false);
+    };
+    refreshSessions(true);
+    const id = window.setInterval(() => {
+      refreshSessions(false);
+    }, 2500);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [drawerTab, expanded, showMixer]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -762,7 +885,57 @@ export function DynamicIsland({
       });
     }
 
+    const timerMatch = lower.match(/^(?:timer|fokus|focus)\s+(\d{1,3})\s*(?:m|mnt|menit)?$/i);
+    if (timerMatch) {
+      const mins = Math.max(1, Math.min(180, Number(timerMatch[1])));
+      items.push({
+        id: 'palette-action-timer',
+        kind: 'action',
+        badge: 'AKSI',
+        title: `Mulai Timer Fokus ${mins} Menit`,
+        subtitle: 'Enter untuk mulai hitung mundur di Dynamic Island',
+        actionKey: 'start_timer',
+        numberValue: mins,
+        startsWithMatch: true,
+      });
+    }
+
+    const volMatch = lower.match(/^(?:vol|volume|suara)\s+(\d{1,3})\s*%?$/i);
+    if (volMatch) {
+      const pct = Math.max(0, Math.min(100, Number(volMatch[1])));
+      items.push({
+        id: 'palette-action-vol',
+        kind: 'action',
+        badge: 'AKSI',
+        title: `Atur Volume Speaker ke ${pct}%`,
+        subtitle: 'Enter untuk ubah volume Windows langsung (0 ms)',
+        actionKey: 'set_volume',
+        numberValue: pct,
+        startsWithMatch: true,
+      });
+    }
+
     if (!isLikelyQuestion && wordCount <= 3) {
+      const matchedActions = BUILTIN_QUICK_ACTIONS.filter((a) =>
+        a.keywords.some((kw) => kw.includes(lower) || lower.includes(kw))
+      ).sort(
+        (a, b) =>
+          Number(b.keywords.some((kw) => kw.startsWith(lower))) -
+          Number(a.keywords.some((kw) => kw.startsWith(lower)))
+      );
+      for (const act of matchedActions) {
+        if (items.length >= 5) break;
+        items.push({
+          id: `palette-act-${act.actionKey}`,
+          kind: 'action',
+          badge: 'AKSI',
+          title: act.title,
+          subtitle: act.subtitle,
+          actionKey: act.actionKey,
+          startsWithMatch: act.keywords.some((kw) => kw.startsWith(lower)),
+        });
+      }
+
       const routineMatches = routinesSummary
         .filter((r) => r.name.toLowerCase().includes(lower))
         .sort(
@@ -864,7 +1037,7 @@ export function DynamicIsland({
     const q = aiInput.trim();
     const wordCount = q.split(/\s+/).filter(Boolean).length;
     const first = paletteItems[0];
-    if (first.kind === 'math' || (wordCount <= 2 && !q.includes('?') && first.startsWithMatch)) {
+    if (first.kind === 'math' || first.kind === 'action' || (wordCount <= 2 && !q.includes('?') && first.startsWithMatch)) {
       setPaletteIndex(0);
     } else {
       setPaletteIndex(-1);
@@ -880,6 +1053,70 @@ export function DynamicIsland({
       }
       onNotifyIsland?.(`HASIL DISALIN · ${item.copyValue}`, 'good');
       setAiInput('');
+      return;
+    }
+    if (item.kind === 'action') {
+      setAiInput('');
+      switch (item.actionKey) {
+        case 'start_timer':
+          if (item.numberValue) {
+            if (onStartFocusMinutes) {
+              onStartFocusMinutes(item.numberValue);
+            } else {
+              onSaveFocusMinutes(item.numberValue);
+              onToggleFocus();
+            }
+          }
+          setExpanded(false);
+          return;
+        case 'set_volume':
+          if (typeof item.numberValue === 'number') {
+            onSetVolume?.(item.numberValue);
+          }
+          return;
+        case 'toggle_mute':
+          onToggleMute?.();
+          return;
+        case 'toggle_pin_window':
+          setExpanded(false);
+          window.setTimeout(() => onTogglePinWindow?.(), 100);
+          return;
+        case 'open_mixer':
+          setDrawerTab('main');
+          setShowMixer(true);
+          return;
+        case 'run_ocr':
+          setExpanded(false);
+          window.setTimeout(() => onRunOcr?.(), 120);
+          return;
+        case 'capture_region':
+          setExpanded(false);
+          window.setTimeout(() => onCaptureRegion?.(), 120);
+          return;
+        case 'capture_screenshot':
+          setExpanded(false);
+          window.setTimeout(() => onCaptureScreenshot?.(), 120);
+          return;
+        case 'pick_color':
+          setExpanded(false);
+          window.setTimeout(() => {
+            void onPickScreenColor?.();
+          }, 120);
+          return;
+        case 'toggle_awake':
+          onToggleKeepAwake?.();
+          return;
+        case 'toggle_camera':
+          onToggleCamera();
+          return;
+        case 'toggle_peek':
+          onTogglePeekGuard();
+          return;
+        case 'eye_break_now':
+          onTriggerEyeBreakNow?.();
+          setExpanded(false);
+          return;
+      }
       return;
     }
     if (item.kind === 'routine') {
@@ -1563,7 +1800,137 @@ export function DynamicIsland({
                     </div>
                   </div>
 
-                  {/* 2x2 System Monitor Grid: Daya, RAM+CPU, Audio+Mute, Wi-Fi */}
+                  {/* 2x2 System Monitor Grid OR Per-App Audio Mixer */}
+                  {showMixer ? (
+                    <div className="rounded-[5px] border border-[#2C2C27] bg-[#0B0B0A] p-2 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono-num">
+                        <span className="font-bold text-[var(--accent)]">
+                          MIXER PER APLIKASI ({audioSessions.length})
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setMixerLoading(true);
+                              const list = await listAudioSessions();
+                              setAudioSessions(list);
+                              setMixerLoading(false);
+                            }}
+                            className="text-[#B5B0A4] hover:text-[#F5F2EB] font-bold cursor-pointer"
+                          >
+                            {mixerLoading ? '...' : 'Segarkan'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowMixer(false)}
+                            className="px-1.5 py-0.5 rounded-[3px] border border-[#383732] bg-[#181815] text-[#F5F2EB] hover:border-[var(--accent)] font-bold cursor-pointer"
+                          >
+                            Tutup
+                          </button>
+                        </div>
+                      </div>
+
+                      {audioSessions.length === 0 ? (
+                        <p className="text-[11px] text-[#9E998E] text-center py-5">
+                          {isTauriRuntime()
+                            ? mixerLoading
+                              ? 'Membaca sesi audio Windows...'
+                              : 'Belum ada aplikasi yang sedang memutar audio.'
+                            : 'Mixer per aplikasi tersedia di aplikasi desktop Windows.'}
+                        </p>
+                      ) : (
+                        <div className="max-h-[96px] overflow-y-auto space-y-1.5 pr-0.5">
+                          {audioSessions.map((sess) => (
+                            <div
+                              key={sess.id}
+                              onWheel={(e) => {
+                                e.preventDefault();
+                                const nextVol = Math.max(
+                                  0,
+                                  Math.min(100, sess.volume + (e.deltaY < 0 ? 5 : -5))
+                                );
+                                setAudioSessions((prev) =>
+                                  prev.map((x) => (x.id === sess.id ? { ...x, volume: nextVol } : x))
+                                );
+                                void setAudioSessionVolume(sess.id, nextVol);
+                              }}
+                              className="px-2 py-1 rounded-[4px] border border-[#242420] bg-[#131311] space-y-1"
+                            >
+                              <div className="flex items-center justify-between gap-2 text-[10px]">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <span
+                                    aria-hidden="true"
+                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                      sess.active ? 'bg-[#39FF88]' : 'bg-[#5A5851]'
+                                    }`}
+                                  />
+                                  <span className="font-bold text-[#F5F2EB] truncate">
+                                    {sess.name}
+                                  </span>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextMuted = !sess.muted;
+                                    setAudioSessions((prev) =>
+                                      prev.map((x) =>
+                                        x.id === sess.id ? { ...x, muted: nextMuted } : x
+                                      )
+                                    );
+                                    void setAudioSessionMute(sess.id, nextMuted);
+                                  }}
+                                  className={`font-mono-num text-[9px] font-bold px-1.5 py-[1px] rounded-[3px] border cursor-pointer shrink-0 ${
+                                    sess.muted
+                                      ? 'border-[#FF4D2E]/60 bg-[#2E1510] text-[#FF4D2E]'
+                                      : 'border-[#32322C] bg-[#0B0B0A] text-[var(--accent)]'
+                                  }`}
+                                >
+                                  {sess.muted ? 'MUTE' : `${sess.volume}%`}
+                                </button>
+                              </div>
+                              <div
+                                role="slider"
+                                tabIndex={0}
+                                aria-label={`Volume ${sess.name}`}
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-valuenow={sess.muted ? 0 : sess.volume}
+                                onClick={(e) => {
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  const pct = Math.max(
+                                    0,
+                                    Math.min(
+                                      100,
+                                      Math.round(
+                                        ((e.clientX - rect.left) / Math.max(rect.width, 1)) * 100
+                                      )
+                                    )
+                                  );
+                                  setAudioSessions((prev) =>
+                                    prev.map((x) =>
+                                      x.id === sess.id ? { ...x, volume: pct, muted: false } : x
+                                    )
+                                  );
+                                  if (sess.muted) void setAudioSessionMute(sess.id, false);
+                                  void setAudioSessionVolume(sess.id, pct);
+                                }}
+                                className="py-[2px] -my-[2px] cursor-pointer"
+                              >
+                                <div className="h-[3px] w-full rounded-full bg-[#242420] overflow-hidden">
+                                  <div
+                                    className={`h-full transition-[width] duration-100 ${
+                                      sess.muted ? 'bg-[#FF4D2E]' : 'bg-[var(--accent)]'
+                                    }`}
+                                    style={{ width: `${sess.muted ? 0 : sess.volume}%` }}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
                   <div className="grid grid-cols-2 gap-1.5 font-mono-num text-[10px]">
                     {/* Card 1: Daya */}
                     <div className="px-2.5 py-1.5 rounded-[5px] border border-[#272723] bg-[#0B0B0A] space-y-1">
@@ -1689,18 +2056,39 @@ export function DynamicIsland({
                             {formatAudioDeviceLabel(systemStatus?.audioDeviceName)}
                           </span>
                         </div>
-                        <span
-                          className={`text-[9px] font-extrabold shrink-0 ${
-                            systemStatus?.audioMuted ? 'text-[#FF4D2E]' : 'text-[var(--accent)]'
-                          }`}
-                        >
-                          {systemStatus?.audioMuted
-                            ? 'MUTE'
-                            : systemStatus?.volumePercent !== null &&
-                                systemStatus?.volumePercent !== undefined
-                              ? `${systemStatus.volumePercent}%`
-                              : 'ON'}
-                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setShowMixer(true);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setShowMixer(true);
+                              }
+                            }}
+                            title="Buka Volume Mixer per Aplikasi"
+                            className="px-1 py-[1px] rounded-[2px] border border-[#32322C] hover:border-[var(--accent)] bg-[#141412] text-[8px] font-bold text-[#B5B0A4] hover:text-[var(--accent)] cursor-pointer"
+                          >
+                            MIX
+                          </span>
+                          <span
+                            className={`text-[9px] font-extrabold shrink-0 ${
+                              systemStatus?.audioMuted ? 'text-[#FF4D2E]' : 'text-[var(--accent)]'
+                            }`}
+                          >
+                            {systemStatus?.audioMuted
+                              ? 'MUTE'
+                              : systemStatus?.volumePercent !== null &&
+                                  systemStatus?.volumePercent !== undefined
+                                ? `${systemStatus.volumePercent}%`
+                                : 'ON'}
+                          </span>
+                        </div>
                       </button>
 
                       <div
@@ -1785,6 +2173,7 @@ export function DynamicIsland({
                       </div>
                     </div>
                   </div>
+                  )}
 
                   <div className="grid grid-cols-2 gap-1.5">
                     <div className="flex gap-1">
@@ -2370,7 +2759,7 @@ export function DynamicIsland({
                           executePaletteItem(paletteItems[Math.max(0, paletteIndex)]);
                         }
                       }}
-                      placeholder="Cari app, hitung, snippet, atau tanya AI..."
+                      placeholder="Ketik app, timer 20, vol 50, pin, atau tanya AI..."
                       className="flex-1 min-w-0 rounded-[4px] bg-[#0B0B0A] border border-[#383732] focus:border-[var(--accent)] px-2.5 py-1.5 text-xs text-[#F5F2EB] placeholder:text-[#7F7B71]"
                     />
                     <button
@@ -2579,7 +2968,7 @@ export function DynamicIsland({
                         { id: 'clipboard', label: 'Clip' },
                         { id: 'snippets', label: 'Snippet' },
                         { id: 'color', label: 'Warna' },
-                        { id: 'awake', label: keepAwakeEnabled ? 'Awake+' : 'Awake' },
+                        { id: 'awake', label: keepAwakeEnabled || systemStatus?.pinnedWindowTitle ? 'Layar+' : 'Layar' },
                       ] as const
                     ).map((mt) => (
                       <button
@@ -2982,40 +3371,75 @@ export function DynamicIsland({
                     </div>
                   )}
 
-                  {/* 5E. Keep Awake (Cegah Layar Tidur) */}
+                  {/* 5E. Keep Awake & Pin Jendela Always-on-Top */}
                   {miniTool === 'awake' && (
-                    <div className="rounded-[4px] border border-[#2C2C27] bg-[#0B0B0A] p-3 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <p className="text-xs font-extrabold">Keep Awake (Cegah Layar Tidur)</p>
-                          <p className="text-[10px] text-[#B5B0A4] mt-0.5">
+                    <div className="space-y-1.5">
+                      <div className="rounded-[4px] border border-[#2C2C27] bg-[#0B0B0A] p-2.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <p className="text-[11px] font-extrabold">Keep Awake</p>
+                            <span
+                              className={`font-mono-num text-[9px] font-bold px-1.5 py-[1px] rounded-[2px] border ${
+                                keepAwakeEnabled
+                                  ? 'border-[#39FF88] bg-[#10291B] text-[#39FF88]'
+                                  : 'border-[#383732] bg-[#141412] text-[#B5B0A4]'
+                              }`}
+                            >
+                              {keepAwakeEnabled ? 'AKTIF' : 'MATI'}
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-[#9E998E] truncate mt-0.5">
                             {keepAwakeEnabled
-                              ? 'Layar & sistem ditahan tetap aktif untuk presentasi / download.'
-                              : 'Mengikuti jadwal sleep Windows normal.'}
+                              ? 'Layar & sleep Windows ditahan aktif'
+                              : 'Mengikuti jadwal sleep Windows normal'}
                           </p>
                         </div>
-                        <span
-                          className={`font-mono-num text-[10px] font-bold px-2 py-0.5 rounded-[2px] border shrink-0 ${
+                        <button
+                          type="button"
+                          onClick={onToggleKeepAwake}
+                          className={`min-h-[28px] px-2.5 rounded-[4px] border text-[10px] font-extrabold cursor-pointer shrink-0 ${
                             keepAwakeEnabled
-                              ? 'border-[#39FF88] bg-[#10291B] text-[#39FF88]'
-                              : 'border-[#383732] bg-[#141412] text-[#B5B0A4]'
+                              ? 'border-[#FF4D2E] bg-[#2E1510] text-[#FF4D2E]'
+                              : 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]'
                           }`}
                         >
-                          {keepAwakeEnabled ? 'AKTIF' : 'MATI'}
-                        </span>
+                          {keepAwakeEnabled ? 'Matikan' : 'Aktifkan'}
+                        </button>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={onToggleKeepAwake}
-                        className={`w-full min-h-[34px] rounded-[4px] border text-xs font-extrabold cursor-pointer ${
-                          keepAwakeEnabled
-                            ? 'border-[#FF4D2E] bg-[#2E1510] text-[#FF4D2E]'
-                            : 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]'
-                        }`}
-                      >
-                        {keepAwakeEnabled ? 'Matikan Keep Awake' : 'Aktifkan Keep Awake'}
-                      </button>
+                      <div className="rounded-[4px] border border-[#2C2C27] bg-[#0B0B0A] p-2.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[11px] font-extrabold">Pin Jendela Always-on-Top</p>
+                          <p className="text-[10px] text-[#9E998E] truncate mt-0.5">
+                            {systemStatus?.pinnedWindowTitle
+                              ? `Di-pin: ${systemStatus.pinnedWindowTitle}`
+                              : 'Kunci jendela terakhir selalu di atas'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {systemStatus?.pinnedWindowTitle && onUnpinAllWindows && (
+                            <button
+                              type="button"
+                              onClick={onUnpinAllWindows}
+                              className="min-h-[28px] px-2 rounded-[4px] border border-[#383732] bg-[#141412] hover:border-[#FF4D2E] text-[10px] font-bold text-[#B5B0A4] hover:text-[#FF4D2E] cursor-pointer"
+                            >
+                              Lepas
+                            </button>
+                          )}
+                          {onTogglePinWindow && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExpanded(false);
+                                window.setTimeout(() => onTogglePinWindow(), 100);
+                              }}
+                              className="min-h-[28px] px-2.5 rounded-[4px] border border-[var(--accent)] bg-[#191913] hover:bg-[var(--accent)] text-[10px] font-extrabold text-[var(--accent)] hover:text-[var(--accent-ink)] cursor-pointer"
+                            >
+                              Pin Jendela
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>

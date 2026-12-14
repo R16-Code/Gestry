@@ -18,7 +18,7 @@
 
 ---
 
-**Gestry** adalah aplikasi pendamping desktop ringan (`2.45 MB`) bergaya **Dark Neo-Brutalist** yang menghadirkan **Dynamic Island 5-tab adaptif** di layar Windows Anda. Kontrol media dari tangan tanpa menyentuh keyboard, pantau RAM/CPU & kecepatan jaringan `↓/↑`, pilih **Capture Area & Windows Native OCR** lewat Global Shortcut kustom, jalankan **Quick Command Palette lokal (0 ms · 0 token)** via `Alt+Shift+Q`, nikmati **Auto-Yield Kamera saat Rapat** + **Mode Auto-Senyap Fullscreen** opsional, nyalakan pengingat istirahat mata 20-20-20 & minum air, serta kelola file via drag-and-drop—dengan pemrosesan kamera & OCR **100% lokal** dan optimasi RAM + baterai (Code Splitting, Lazy MediaPipe, Adaptive Polling, Rust COM Caching).
+**Gestry** adalah aplikasi pendamping desktop ringan (`2.49 MB`) bergaya **Dark Neo-Brutalist** yang menghadirkan **Dynamic Island 5-tab adaptif** di layar Windows Anda. Atur media dan **Volume Mixer per Aplikasi** langsung dari Island, kunci jendela aktif selalu di atas (**Pin Always-on-Top** `Alt+Shift+T`), jalankan **Quick Command Palette lokal (0 ms · 0 token)** via `Alt+Shift+Q`, pantau **Tren Aktivitas 7 Hari & Streak Fokus**, gunakan **Auto-Yield Kamera saat Rapat** + **Mode Auto-Senyap Fullscreen** opsional, tangkap **Capture Area & Windows Native OCR**, nyalakan pengingat istirahat mata 20-20-20 & minum air, serta kelola file via drag-and-drop—dengan pemrosesan kamera & OCR **100% lokal** dan optimasi RAM + baterai.
 
 ---
 
@@ -38,13 +38,13 @@
 
 | Fitur | Ringkasan Kemampuan |
 | :--- | :--- |
-| **Dynamic Island 2.0 (Living Standby)** | Kapsul *always-on-top* dengan **3 Gaya Mata (`Neo Block`, `Soft Pill`, `Cyber Visor`)**, quick actions saat hover (Kamera, Capture, AI), **Global Shortcut Kustom** (`Alt+G`, `Alt+Shift+S`, `Alt+Shift+O`, `Alt+Shift+Q`), **Mode Auto-Senyap Fullscreen** opsional, auto-collapse, Multi-Monitor, 5 Tema Aksen, dan **5 tab** (**Utama**, **Timer**, **AI**, **Shelf**, **Tools**). |
-| **Mode Aktivitas, Auto-Yield & Utilitas** | Preset peluncur banyak aplikasi via `shell:AppsFolder`, **Auto-Yield Kamera saat Rapat** (lepas kamera otomatis saat Zoom/Meet/Teams/OBS memakai webcam), utilitas sistem Windows, tab **Riwayat**, dan **Backup/Restore `.json`**. |
+| **Dynamic Island 2.0 (Living Standby)** | Kapsul *always-on-top* dengan **3 Gaya Mata (`Neo Block`, `Soft Pill`, `Cyber Visor`)**, quick actions saat hover (Kamera, Capture, AI), **Global Shortcut Kustom** (`Alt+G`, `Alt+Shift+S`, `Alt+Shift+O`, `Alt+Shift+Q`, `Alt+Shift+T`), **Mode Auto-Senyap Fullscreen** opsional, auto-collapse, Multi-Monitor, 5 Tema Aksen, dan **5 tab** (**Utama**, **Timer**, **AI**, **Shelf**, **Tools**). |
+| **Mode Aktivitas, Auto-Yield & Pin Jendela** | Preset peluncur banyak aplikasi via `shell:AppsFolder`, **Pin Jendela Always-on-Top** (`Alt+Shift+T`), **Auto-Yield Kamera saat Rapat** (lepas kamera otomatis saat Zoom/Meet/Teams/OBS memakai webcam), **Grafik Aktivitas 7 Hari & Streak Fokus** di tab Riwayat, dan **Backup/Restore `.json`**. |
 | **Kontrol Gestur Udara** | Ditenagai **MediaPipe** lokal (*lazy-loaded* hanya saat kamera aktif): jepit ibu jari-telunjuk lalu naik-turunkan tangan untuk mengatur volume speaker Windows (*Core Audio*), plus pemetaan bebas telapak terbuka, geser kiri/kanan, dan pose `1–4` jari. |
-| **Monitor 2×2, Hemat Daya & Update** | **Grid monitor 2×2**, Album Art SMTC, **Adaptive Polling + Rust COM Caching** untuk hemat CPU/RAM/baterai, Auto-Start Windows, dan **GitHub Release Update Checker**. |
+| **Monitor 2×2, Mixer per Aplikasi & Hemat Daya** | **Grid monitor 2×2**, **Per-App Volume Mixer** native (`ISimpleAudioVolume` untuk atur volume & mute tiap aplikasi), Album Art SMTC, **Adaptive Polling + Rust COM Caching** untuk hemat CPU/RAM/baterai, Auto-Start Windows, dan **GitHub Release Update Checker**. |
 | **Timer, 20-20-20, Minum & Watchdog** | Hitung mundur Timer Fokus, **Pengingat Istirahat Mata (20-20-20 custom)**, **Pengingat Minum Air custom**, **Pengingat Jam harian**, Focus Watchdog anti-distraksi, serta **Peek Guard** anti-intip. |
-| **Drop Shelf 2.0, Capture Area & OCR** | Tarik file/foto/folder ke kapsul, tangkap **Screenshot Penuh** maupun **Capture Area** interaktif ke Shelf + `Ctrl+V`, serta **Windows Native OCR** offline (`Windows.Media.Ocr`) + 5 Tools Harian. |
-| **Command Palette & Asisten AI** | **Quick Command Palette lokal (0 ms · 0 token)** saat mengetik di tab AI (`Alt+Shift+Q`) untuk app/utilitas, Mode, Snippet, & kalkulator live, plus chat AI (**Gemini**, **Groq**, **OpenRouter**, **OpenAI**) dengan **Tanya Clipboard 1-Klik** & 3 **Gaya Bicara**. |
+| **Drop Shelf 2.0, Capture Area & OCR** | Tarik file/foto/folder ke kapsul, tangkap **Screenshot Penuh** maupun **Capture Area** interaktif ke Shelf + `Ctrl+V`, serta **Windows Native OCR** offline (`Windows.Media.Ocr`) + 5 Tools Harian (*Layar: Keep Awake & Pin Jendela*). |
+| **Command Palette & Asisten AI** | **Quick Command Palette lokal (0 ms · 0 token)** di tab AI (`Alt+Shift+Q`) untuk buka app/utilitas, Mode, Snippet, kalkulator live, serta aksi cepat (`timer`, `vol`, `mute`, `pin`, `ocr`, `capture`, `warna`, `mixer`, `awake`), plus chat AI (**Gemini**, **Groq**, **OpenRouter**, **OpenAI**) dengan **Tanya Clipboard 1-Klik** & 3 **Gaya Bicara**. |
 
 > [!IMPORTANT]
 > **Disclaimer Asisten AI & Spotify:** Untuk perintah Spotify, Gestry membuka aplikasi Spotify desktop atau mencari kueri lalu menekan sinyal Putar/Jeda OS—bukan memilih lagu spesifik di dalam UI Spotify via API akun berbayar. Untuk perintah multi-aplikasi, gunakan **Mode Aktivitas** atau nama aplikasi yang terpasang di Windows.
@@ -55,9 +55,9 @@
 
 ### Rilis Biner (Windows 10 / 11 64-bit)
 
-1. Unduh installer terbaru **`Gestry_0.5.0_x64-setup.exe`** (`2.45 MB`) dari halaman [**GitHub Releases**](https://github.com/R16-Code/Gestry/releases/latest) atau [**Website Gestry**](https://gestry.vercel.app/#unduh).
+1. Unduh installer terbaru **`Gestry_0.5.0_x64-setup.exe`** (`2.49 MB`) dari halaman [**GitHub Releases**](https://github.com/R16-Code/Gestry/releases/latest) atau [**Website Gestry**](https://gestry.vercel.app/#unduh).
 2. Jalankan installer dan ikuti panduan hingga selesai. Saat pertama kali dibuka, Gestry menyediakan **panduan cepat 3 langkah** untuk memilih posisi Dynamic Island dan preferensi awal.
-3. Gunakan shortcut global kapan saja (`Alt + G` Island, `Alt + Shift + S` Capture Area, `Alt + Shift + O` OCR Layar, `Alt + Shift + Q` Quick AI — dapat dikustomisasi di Pengaturan), dan Gestry tetap siaga di **System Tray**.
+3. Gunakan shortcut global kapan saja (`Alt + G` Island, `Alt + Shift + S` Capture Area, `Alt + Shift + O` OCR Layar, `Alt + Shift + Q` Command Palette & Quick AI, `Alt + Shift + T` Pin Jendela Always-on-Top — semuanya dapat dikustomisasi di Pengaturan), dan Gestry tetap siaga di **System Tray**.
 
 <details>
 <summary>Catatan Windows Defender SmartScreen</summary>
@@ -72,7 +72,7 @@ Karena rilis open-source `v0.5.0` saat ini belum menggunakan sertifikat *Code Si
 
 - **100% Kamera Lokal:** Deteksi wajah dan tangan MediaPipe sepenuhnya berjalan di perangkat Anda; tidak ada frame video atau foto yang direkam maupun diunggah ke server mana pun.
 - **API Key Tersimpan Lokal (BYOK):** Kunci AI bersifat opsional dan hanya disimpan secara lokal di komputer Anda.
-- **Native Windows Integration:** Akses media (`Windows.Media.Control`), volume (`IAudioEndpointVolume`), perangkat audio/Wi-Fi, power/sleep (`SetThreadExecutionState`), piksel warna layar (`GetPixel`), clipboard `FileDropList`, dan peluncuran aplikasi (`shell:AppsFolder`) dijalankan secara native melalui backend Rust tanpa layanan latar eksternal.
+- **Native Windows Integration:** Akses media (`Windows.Media.Control`), volume & **Per-App Volume Mixer** (`IAudioEndpointVolume`, `IAudioSessionManager2`, `ISimpleAudioVolume`), **Pin Jendela Always-on-Top** (`SetWindowPos`), perangkat audio/Wi-Fi, power/sleep (`SetThreadExecutionState`), piksel warna layar (`GetPixel`), clipboard `FileDropList`, dan peluncuran aplikasi (`shell:AppsFolder`) dijalankan secara native melalui backend Rust tanpa layanan latar eksternal.
 
 ---
 

@@ -423,7 +423,7 @@ export default function App() {
                   </span>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Grid monitor sistem 2×2 (Daya + AWAKE, RAM &amp; CPU real-time, Audio Mute + scroll volume bar, Wi-Fi + Network Speed ↓/↑), Album Art SMTC, Auto-Start, Backup .json, dan Update Checker.
+                  Grid monitor 2×2 + Per-App Volume Mixer (ISimpleAudioVolume), Album Art SMTC, Adaptive Polling hemat baterai, Backup .json, Grafik Riwayat 7 Hari &amp; Streak Fokus.
                 </p>
               </div>
 
@@ -460,7 +460,7 @@ export default function App() {
                   </span>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Mode Aktivitas, Auto-Yield Kamera saat Rapat (Zoom/Meet/Teams/OBS), Peek Guard, serta 5 Tools Harian: Catatan Kilat, Clipboard History (+ Tanya AI 1-klik), Quick Snippets, Color Picker, dan Keep Awake.
+                  Mode Aktivitas, Auto-Yield Kamera saat Rapat (Zoom/Meet/Teams/OBS), Pin Jendela Always-on-Top (Alt+Shift+T), Peek Guard, serta 5 Tools Harian + Tanya AI Clipboard 1-klik.
                 </p>
               </div>
 
@@ -476,7 +476,7 @@ export default function App() {
                   </span>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Quick Command Palette lokal (0 ms · 0 token) di Alt+Shift+Q untuk buka app/utilitas, Mode, Snippet &amp; hitung cepat, plus chat AI (Gemini, Groq, OpenAI) dengan Tanya Clipboard / OCR 1 klik.
+                  Quick Command Palette lokal (0 ms · 0 token) di Alt+Shift+Q untuk buka app, timer 20, vol 50, pin, ocr, capture &amp; hitung cepat, plus chat AI (Gemini, Groq, OpenAI).
                 </p>
               </div>
             </div>

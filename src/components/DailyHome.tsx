@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { GESTURE_LABELS } from '../core/gestureRecognizer';
 import type {
+  AudioAppSession,
   CameraStatus,
   ClockReminder,
   CompanionState,
@@ -11,6 +12,12 @@ import type {
   VisionSample,
   WorkspaceRoutine,
 } from '../core/types';
+import {
+  isTauriRuntime,
+  listAudioSessions,
+  setAudioSessionMute,
+  setAudioSessionVolume,
+} from '../platform/tauriBridge';
 import { GestryEyes } from './GestryEyes';
 import {
   CameraIcon,
@@ -133,8 +140,29 @@ export function DailyHome({
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   });
   const [remLabelDraft, setRemLabelDraft] = useState('');
+  const [showAppMixer, setShowAppMixer] = useState(false);
+  const [appSessions, setAppSessions] = useState<AudioAppSession[]>([]);
+  const [mixerLoading, setMixerLoading] = useState(false);
   const radarCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    if (!showAppMixer || !isTauriRuntime()) return;
+    let alive = true;
+    const sync = async (spinner = false) => {
+      if (spinner) setMixerLoading(true);
+      const list = await listAudioSessions();
+      if (!alive) return;
+      setAppSessions(list);
+      if (spinner) setMixerLoading(false);
+    };
+    sync(true);
+    const id = window.setInterval(() => sync(false), 2500);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [showAppMixer]);
 
   useEffect(() => {
     setTimerDraftMinutes(String(focusMinutes));
@@ -444,19 +472,112 @@ export function DailyHome({
             </div>
           </div>
 
-          <div className="flex items-center gap-3 pt-3.5 border-t border-[#22221E]">
-            <VolumeIcon className="w-4 h-4 text-[var(--accent)] shrink-0" />
-            <span className="text-xs text-[var(--ink-muted)] shrink-0">Volume</span>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={volumePercent}
-              aria-label="Volume speaker"
-              onChange={(e) => onVolumeChange(Number(e.target.value))}
-              className="flex-1 accent-[var(--accent)] cursor-pointer"
-            />
-            <span className="font-mono-num text-xs font-bold w-9 text-right">{volumePercent}%</span>
+          <div className="space-y-3 pt-3.5 border-t border-[#22221E]">
+            <div className="flex items-center gap-3">
+              <VolumeIcon className="w-4 h-4 text-[var(--accent)] shrink-0" />
+              <span className="text-xs text-[var(--ink-muted)] shrink-0">Volume</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={volumePercent}
+                aria-label="Volume speaker"
+                onChange={(e) => onVolumeChange(Number(e.target.value))}
+                className="flex-1 accent-[var(--accent)] cursor-pointer"
+              />
+              <span className="font-mono-num text-xs font-bold w-9 text-right">{volumePercent}%</span>
+              {isTauriRuntime() && (
+                <button
+                  type="button"
+                  onClick={() => setShowAppMixer((v) => !v)}
+                  className={`min-h-[26px] px-2 rounded-[5px] border font-mono-num text-[10px] font-bold cursor-pointer shrink-0 transition-colors ${
+                    showAppMixer
+                      ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]'
+                      : 'border-[#32322C] bg-[#0B0B0A] text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  Mixer App
+                </button>
+              )}
+            </div>
+
+            {showAppMixer && (
+              <div className="rounded-[8px] border border-[#262622] bg-[#0B0B0A] p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-mono-num font-bold text-[var(--accent)]">
+                    MIXER PER APLIKASI ({appSessions.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setMixerLoading(true);
+                      setAppSessions(await listAudioSessions());
+                      setMixerLoading(false);
+                    }}
+                    className="font-mono-num text-[10px] font-semibold text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                  >
+                    {mixerLoading ? 'Memuat...' : 'Segarkan'}
+                  </button>
+                </div>
+
+                {appSessions.length === 0 ? (
+                  <p className="text-[11px] text-[var(--ink-muted)] text-center py-2">
+                    Belum ada aplikasi yang sedang mengeluarkan suara.
+                  </p>
+                ) : (
+                  <div className="max-h-36 overflow-y-auto space-y-2 pr-1">
+                    {appSessions.map((sess) => (
+                      <div key={sess.id} className="flex items-center gap-2.5 text-xs">
+                        <span
+                          aria-hidden="true"
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            sess.active ? 'bg-[var(--good)]' : 'bg-[#5A5851]'
+                          }`}
+                        />
+                        <span className="w-24 truncate font-semibold text-[11px]">{sess.name}</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={sess.muted ? 0 : sess.volume}
+                          aria-label={`Volume ${sess.name}`}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setAppSessions((prev) =>
+                              prev.map((x) =>
+                                x.id === sess.id ? { ...x, volume: val, muted: false } : x
+                              )
+                            );
+                            if (sess.muted) void setAudioSessionMute(sess.id, false);
+                            void setAudioSessionVolume(sess.id, val);
+                          }}
+                          className="flex-1 accent-[var(--accent)] cursor-pointer"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextMuted = !sess.muted;
+                            setAppSessions((prev) =>
+                              prev.map((x) =>
+                                x.id === sess.id ? { ...x, muted: nextMuted } : x
+                              )
+                            );
+                            void setAudioSessionMute(sess.id, nextMuted);
+                          }}
+                          className={`w-12 py-0.5 rounded-[4px] border font-mono-num text-[10px] font-bold cursor-pointer shrink-0 ${
+                            sess.muted
+                              ? 'border-[var(--danger)]/60 bg-[#2E1510] text-[var(--danger)]'
+                              : 'border-[#32322C] bg-[#141412] text-[var(--ink)]'
+                          }`}
+                        >
+                          {sess.muted ? 'MUTE' : `${sess.volume}%`}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </section>
       </div>

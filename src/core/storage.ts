@@ -80,6 +80,7 @@ export const DEFAULT_GLOBAL_SHORTCUTS: GlobalShortcutsConfig = {
   captureRegion: 'Alt+Shift+S',
   ocrRegion: 'Alt+Shift+O',
   quickAi: 'Alt+Shift+Q',
+  pinWindow: 'Alt+Shift+T',
 };
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -272,6 +273,10 @@ export function loadSettings(): UserSettings {
         DEFAULT_GLOBAL_SHORTCUTS.ocrRegion
       ),
       quickAi: sanitizeKey(parsed.globalShortcuts?.quickAi, DEFAULT_GLOBAL_SHORTCUTS.quickAi),
+      pinWindow: sanitizeKey(
+        parsed.globalShortcuts?.pinWindow,
+        DEFAULT_GLOBAL_SHORTCUTS.pinWindow
+      ),
     };
     if (
       mergedAi.provider === 'gemini' &&
@@ -340,6 +345,21 @@ export function loadTodayLog(): DailyLog {
     return all[key] ?? createEmptyDailyLog(key);
   } catch {
     return createEmptyDailyLog();
+  }
+}
+
+export function loadRecentLogs(days = 14): DailyLog[] {
+  try {
+    const raw = localStorage.getItem(KEYS.logs);
+    if (!raw) return [];
+    const all = JSON.parse(raw) as Record<string, DailyLog>;
+    return Object.keys(all)
+      .sort()
+      .slice(-Math.max(1, days))
+      .map((k) => all[k])
+      .filter((log): log is DailyLog => Boolean(log && typeof log.dateKey === 'string'));
+  } catch {
+    return [];
   }
 }
 

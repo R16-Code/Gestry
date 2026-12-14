@@ -26,6 +26,7 @@ export interface GlobalShortcutsConfig {
   captureRegion: string;
   ocrRegion: string;
   quickAi: string;
+  pinWindow: string;
 }
 
 export interface MonitorInfo {
@@ -58,6 +59,16 @@ export interface SystemStatusSummary {
   cpuPercent?: number | null;
   netDownKbps?: number | null;
   netUpKbps?: number | null;
+  pinnedWindowTitle?: string;
+}
+
+export interface AudioAppSession {
+  id: string;
+  name: string;
+  pid: number;
+  volume: number;
+  muted: boolean;
+  active: boolean;
 }
 
 export interface IslandEvent {

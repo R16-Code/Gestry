@@ -44,6 +44,7 @@ import {
   createEmptyDailyLog,
   getTodayKey,
   hasCompletedOnboarding,
+  loadRecentLogs,
   loadSettings,
   loadShelf,
   loadTodayLog,
@@ -113,7 +114,9 @@ import {
   setWindowsVolume,
   showDashboardWindow,
   toggleIslandWindow,
+  togglePinActiveWindow,
   toggleWindowsMute,
+  unpinAllWindows,
   writeClipboardText,
   type InstalledApp,
   type IslandStatePayload,
@@ -328,6 +331,7 @@ export default function App() {
     liveSourceLabel,
   ]);
   const recentAiMessages = useMemo(() => aiMessages.slice(-4), [aiMessages]);
+  const recentLogs = useMemo(() => loadRecentLogs(14), [todayLog]);
   const routinesSummary = useMemo(
     () => settings.routines.map((r) => ({ id: r.id, name: r.name, appCount: r.apps.length })),
     [settings.routines]
@@ -959,6 +963,7 @@ export default function App() {
         cpuPercent: pulse.cpuPercent ?? null,
         netDownKbps: pulse.netDownKbps ?? null,
         netUpKbps: pulse.netUpKbps ?? null,
+        pinnedWindowTitle: pulse.pinnedWindowTitle?.trim() || '',
       };
       onBatteryRef.current = pulse.batteryPercent !== null && !pulse.isCharging;
 
@@ -976,7 +981,8 @@ export default function App() {
         prev.ramTotalGb === nextStatus.ramTotalGb &&
         prev.cpuPercent === nextStatus.cpuPercent &&
         prev.netDownKbps === nextStatus.netDownKbps &&
-        prev.netUpKbps === nextStatus.netUpKbps
+        prev.netUpKbps === nextStatus.netUpKbps &&
+        prev.pinnedWindowTitle === nextStatus.pinnedWindowTitle
           ? prev
           : nextStatus
       );
@@ -1447,6 +1453,55 @@ export default function App() {
     },
     [inTauri]
   );
+
+  const handleStartFocusMinutes = useCallback(
+    (minutes: number) => {
+      const clamped = Math.max(1, Math.min(180, Math.round(minutes)));
+      updateSettings({ focusMinutes: clamped });
+      setFocusRemainingSec(clamped * 60);
+      setFocusSessionActive(true);
+      setFocusActive(true);
+      if (settingsRef.current.soundEnabled && !fullscreenSilencedRef.current) {
+        playGestureChime();
+      }
+      appendLog('Timer Fokus', `Mulai fokus ${clamped} menit`);
+      pushIslandEvent(`FOKUS DIMULAI · ${clamped}M`, 'volt', 2600);
+    },
+    [appendLog, pushIslandEvent, updateSettings]
+  );
+
+  const handleTogglePinWindow = useCallback(async () => {
+    if (!inTauri) {
+      pushIslandEvent('PIN JENDELA HANYA DI DESKTOP', 'warn', 2400);
+      return;
+    }
+    const res = await togglePinActiveWindow();
+    if (!res) {
+      pushIslandEvent('TIDAK ADA JENDELA AKTIF UNTUK DI-PIN', 'warn', 2600);
+      return;
+    }
+    const shortTitle = res.title.slice(0, 26).toUpperCase();
+    setSystemStatus((prev) => ({
+      ...prev,
+      pinnedWindowTitle: res.pinned ? res.title : '',
+    }));
+    if (settingsRef.current.soundEnabled && !fullscreenSilencedRef.current) {
+      playGestureChime();
+    }
+    appendLog(res.pinned ? 'Pin Jendela' : 'Lepas Pin Jendela', res.title);
+    pushIslandEvent(
+      res.pinned ? `DI-PIN: ${shortTitle}` : `PIN DILEPAS: ${shortTitle}`,
+      res.pinned ? 'good' : 'warn',
+      2800
+    );
+  }, [appendLog, inTauri, pushIslandEvent]);
+
+  const handleUnpinAllWindows = useCallback(async () => {
+    if (!inTauri) return;
+    await unpinAllWindows();
+    setSystemStatus((prev) => ({ ...prev, pinnedWindowTitle: '' }));
+    pushIslandEvent('SEMUA PIN JENDELA DILEPAS', 'warn', 2400);
+  }, [inTauri, pushIslandEvent]);
 
   const handleToggleFocus = useCallback(() => {
     setFocusActive((prev) => {
@@ -2298,6 +2353,9 @@ export default function App() {
     onLaunchApp: (target: string, name?: string) => void;
     onRunRoutineById: (id: string) => void;
     onAskAiClipboard: (text: string) => void;
+    onStartFocusMinutes: (minutes: number) => void;
+    onTogglePinWindow: () => void;
+    onUnpinAllWindows: () => void;
     onIslandInteraction: (active: boolean) => void;
     onNotifyIsland: (label: string, tone?: IslandEvent['tone']) => void;
   } | null>(null);
@@ -2343,6 +2401,13 @@ export default function App() {
     onLaunchApp: handleLaunchAppDirect,
     onRunRoutineById: (id) => handleRunRoutine(id),
     onAskAiClipboard: handleAskAiWithClipboard,
+    onStartFocusMinutes: handleStartFocusMinutes,
+    onTogglePinWindow: () => {
+      void handleTogglePinWindow();
+    },
+    onUnpinAllWindows: () => {
+      void handleUnpinAllWindows();
+    },
     onIslandInteraction: (active) => {
       islandInteractiveRef.current = active;
     },
@@ -2374,14 +2439,18 @@ export default function App() {
     setGlobalShortcuts(settings.globalShortcuts);
   }, [inTauri, settings.globalShortcuts]);
 
-  // Listen to global shortcuts handled in main window (Capture Area & OCR)
+  // Listen to global shortcuts handled in main window (Capture Area, OCR, Pin Window)
   const shortcutHandlersRef = useRef<{
     onCaptureRegion: () => void;
     onRunOcr: () => void;
+    onTogglePinWindow: () => void;
   } | null>(null);
   shortcutHandlersRef.current = {
     onCaptureRegion: handleCaptureRegion,
     onRunOcr: handleRunOcr,
+    onTogglePinWindow: () => {
+      void handleTogglePinWindow();
+    },
   };
 
   useEffect(() => {
@@ -2390,6 +2459,7 @@ export default function App() {
     listenGlobalShortcut((action) => {
       if (action === 'capture_region') shortcutHandlersRef.current?.onCaptureRegion();
       else if (action === 'ocr_region') shortcutHandlersRef.current?.onRunOcr();
+      else if (action === 'pin_window') shortcutHandlersRef.current?.onTogglePinWindow();
     }).then((fn) => {
       unlisten = fn;
     });
@@ -2525,6 +2595,15 @@ export default function App() {
           break;
         case 'island_interaction':
           h.onIslandInteraction(action.active);
+          break;
+        case 'start_focus_minutes':
+          h.onStartFocusMinutes(action.minutes);
+          break;
+        case 'toggle_pin_window':
+          h.onTogglePinWindow();
+          break;
+        case 'unpin_all_windows':
+          h.onUnpinAllWindows();
           break;
         case 'notify_island':
           h.onNotifyIsland(action.label, action.tone);
@@ -2673,6 +2752,13 @@ export default function App() {
           onLaunchApp={handleLaunchAppDirect}
           onRunRoutineById={(id) => handleRunRoutine(id)}
           onAskAiClipboard={handleAskAiWithClipboard}
+          onStartFocusMinutes={handleStartFocusMinutes}
+          onTogglePinWindow={() => {
+            void handleTogglePinWindow();
+          }}
+          onUnpinAllWindows={() => {
+            void handleUnpinAllWindows();
+          }}
           onNotifyIsland={(label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200)}
         />
       )}
@@ -2937,6 +3023,10 @@ export default function App() {
                 onCaptureRegion={inTauri ? handleCaptureRegion : undefined}
                 onRunOcr={inTauri ? handleRunOcr : undefined}
                 onAskAiWithText={handleAskAiWithClipboard}
+                pinnedWindowTitle={systemStatus.pinnedWindowTitle}
+                pinShortcut={settings.globalShortcuts.pinWindow}
+                onTogglePinWindow={inTauri ? handleTogglePinWindow : undefined}
+                onUnpinAllWindows={inTauri ? handleUnpinAllWindows : undefined}
                 onNotifyIsland={(label, tone) => pushIslandEvent(label, tone ?? 'volt', 3200)}
               />
             )}
@@ -2944,6 +3034,7 @@ export default function App() {
             {activeView === 'history' && (
               <HistoryView
                 todayLog={todayLog}
+                recentLogs={recentLogs}
                 onResetLogs={() => {
                   clearAllLogs();
                   setTodayLog(createEmptyDailyLog());

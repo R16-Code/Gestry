@@ -4,6 +4,7 @@ import type {
   AccentThemeId,
   AiChatMessage,
   AiProviderId,
+  AudioAppSession,
   CompanionState,
   EyeStyleId,
   GestureEvent,
@@ -49,6 +50,12 @@ export interface WindowsSystemPulse {
   netDownKbps: number | null;
   netUpKbps: number | null;
   isFullscreenActive?: boolean;
+  pinnedWindowTitle?: string;
+}
+
+export interface PinnedWindowResult {
+  title: string;
+  pinned: boolean;
 }
 
 export interface ClipboardUpdate {
@@ -164,6 +171,9 @@ export type IslandActionMessage =
   | { type: 'run_routine'; id: string }
   | { type: 'ask_ai_clipboard'; text: string }
   | { type: 'island_interaction'; active: boolean }
+  | { type: 'start_focus_minutes'; minutes: number }
+  | { type: 'toggle_pin_window' }
+  | { type: 'unpin_all_windows' }
   | { type: 'notify_island'; label: string; tone?: IslandEvent['tone'] };
 
 const EVENT_ISLAND_STATE = 'gestry://island-state';
@@ -520,6 +530,57 @@ export async function toggleWindowsMute(): Promise<boolean | null> {
   }
 }
 
+export async function listAudioSessions(): Promise<AudioAppSession[]> {
+  if (!isTauriRuntime()) return [];
+  try {
+    return await invoke<AudioAppSession[]>('list_audio_sessions');
+  } catch {
+    return [];
+  }
+}
+
+export async function setAudioSessionVolume(
+  appId: string,
+  percent: number
+): Promise<number | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<number>('set_audio_session_volume', {
+      appId,
+      percent: Math.max(0, Math.min(100, Math.round(percent))),
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function setAudioSessionMute(appId: string, muted: boolean): Promise<boolean | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<boolean>('set_audio_session_mute', { appId, muted });
+  } catch {
+    return null;
+  }
+}
+
+export async function togglePinActiveWindow(): Promise<PinnedWindowResult | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<PinnedWindowResult>('toggle_pin_active_window');
+  } catch {
+    return null;
+  }
+}
+
+export async function unpinAllWindows(): Promise<number> {
+  if (!isTauriRuntime()) return 0;
+  try {
+    return await invoke<number>('unpin_all_windows');
+  } catch {
+    return 0;
+  }
+}
+
 export async function setKeepAwake(enabled: boolean): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   try {
@@ -589,7 +650,7 @@ export async function captureRegionToShelf(
   }
 }
 
-export type GlobalShortcutAction = 'capture_region' | 'ocr_region' | 'quick_ai';
+export type GlobalShortcutAction = 'capture_region' | 'ocr_region' | 'quick_ai' | 'pin_window';
 
 export async function setGlobalShortcuts(shortcuts: GlobalShortcutsConfig): Promise<boolean> {
   if (!isTauriRuntime()) return false;

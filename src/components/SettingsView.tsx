@@ -93,6 +93,11 @@ const SHORTCUT_ITEMS: {
     label: 'Quick AI (Gaya Spotlight)',
     desc: 'Buka tab AI Dynamic Island dan langsung fokus mengetik',
   },
+  {
+    key: 'pinWindow',
+    label: 'Pin Jendela Always-on-Top',
+    desc: 'Kunci atau lepas jendela Windows aktif agar selalu di paling atas',
+  },
 ];
 
 function formatRecordedShortcut(e: KeyboardEvent): string | null {

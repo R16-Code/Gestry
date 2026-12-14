@@ -2,7 +2,7 @@ export const RELEASE_CONFIG = {
   version: '0.5.0',
   releaseDateLabel: 'Rilis v0.5.0 (Beta)',
   windowsInstallerName: 'Gestry_0.5.0_x64-setup.exe',
-  windowsSizeLabel: '2.45 MB',
+  windowsSizeLabel: '2.49 MB',
   windowsDownloadUrl: '/downloads/Gestry_0.5.0_x64-setup.exe',
   githubRepoUrl: 'https://github.com/R16-Code/Gestry',
   // Video demo Remotion 1080p ditempatkan di website/public/demo.mp4

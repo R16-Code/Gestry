@@ -15,6 +15,10 @@ interface ToolsViewProps {
   onCaptureRegion?: () => void;
   onRunOcr?: () => void;
   onAskAiWithText?: (text: string) => void;
+  pinnedWindowTitle?: string;
+  pinShortcut?: string;
+  onTogglePinWindow?: () => void;
+  onUnpinAllWindows?: () => void;
   onNotifyIsland: (label: string, tone?: IslandEvent['tone']) => void;
 }
 
@@ -39,6 +43,10 @@ export function ToolsView({
   onCaptureRegion,
   onRunOcr,
   onAskAiWithText,
+  pinnedWindowTitle = '',
+  pinShortcut = 'Alt+Shift+T',
+  onTogglePinWindow,
+  onUnpinAllWindows,
   onNotifyIsland,
 }: ToolsViewProps) {
   const [checkDraft, setCheckDraft] = useState('');
@@ -471,6 +479,42 @@ export function ToolsView({
               ariaLabel="Toggle Keep Awake"
               tone="good"
             />
+          </div>
+
+          <div className="rounded-[8px] border border-[#262622] bg-[#0B0B0A] p-3.5 flex items-center justify-between gap-3">
+            <div className="text-xs min-w-0">
+              <div className="flex items-center gap-2">
+                <p className="font-semibold">Pin Jendela Always-on-Top</p>
+                <kbd className="font-mono-num text-[9px] font-bold px-1.5 py-[1px] rounded border border-[#32322C] bg-[#141412] text-[var(--accent)] shrink-0">
+                  {pinShortcut || 'Alt+Shift+T'}
+                </kbd>
+              </div>
+              <p className="text-[11px] text-[var(--ink-muted)] mt-0.5 truncate">
+                {pinnedWindowTitle
+                  ? `Sedang di-pin: ${pinnedWindowTitle}`
+                  : 'Kunci jendela terakhir agar tetap berada di paling atas.'}
+              </p>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {pinnedWindowTitle && onUnpinAllWindows && (
+                <button
+                  type="button"
+                  onClick={() => onUnpinAllWindows()}
+                  className="brutal-btn min-h-[30px] px-2.5 rounded-[6px] hover:border-[var(--danger)] hover:text-[var(--danger)] text-[11px] font-semibold cursor-pointer"
+                >
+                  Lepas Pin
+                </button>
+              )}
+              {onTogglePinWindow && (
+                <button
+                  type="button"
+                  onClick={() => onTogglePinWindow()}
+                  className="brutal-btn-accent min-h-[30px] px-3 rounded-[6px] text-[11px] font-extrabold cursor-pointer"
+                >
+                  Pin Jendela
+                </button>
+              )}
+            </div>
           </div>
         </section>
 

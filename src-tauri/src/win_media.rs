@@ -7,6 +7,12 @@ pub struct GlobalShortcutsSpec {
     pub capture_region: String,
     pub ocr_region: String,
     pub quick_ai: String,
+    #[serde(default = "default_pin_window_shortcut")]
+    pub pin_window: String,
+}
+
+fn default_pin_window_shortcut() -> String {
+    "Alt+Shift+T".to_string()
 }
 
 impl Default for GlobalShortcutsSpec {
@@ -16,6 +22,7 @@ impl Default for GlobalShortcutsSpec {
             capture_region: "Alt+Shift+S".to_string(),
             ocr_region: "Alt+Shift+O".to_string(),
             quick_ai: "Alt+Shift+Q".to_string(),
+            pin_window: default_pin_window_shortcut(),
         }
     }
 }
@@ -53,6 +60,25 @@ pub struct WindowsSystemPulse {
     pub net_down_kbps: Option<u32>,
     pub net_up_kbps: Option<u32>,
     pub is_fullscreen_active: bool,
+    pub pinned_window_title: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioAppSession {
+    pub id: String,
+    pub name: String,
+    pub pid: u32,
+    pub volume: u8,
+    pub muted: bool,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct PinnedWindowResult {
+    pub title: String,
+    pub pinned: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -64,13 +90,17 @@ pub struct ClipboardUpdate {
 
 #[cfg(windows)]
 mod platform_impl {
-    use super::{ClipboardUpdate, GlobalShortcutsSpec, WindowsMediaInfo, WindowsSystemPulse};
+    use super::{
+        AudioAppSession, ClipboardUpdate, GlobalShortcutsSpec, PinnedWindowResult, WindowsMediaInfo,
+        WindowsSystemPulse,
+    };
+    use std::collections::HashMap;
     use std::sync::{
         atomic::{AtomicBool, AtomicU32, Ordering},
         Mutex, OnceLock,
     };
     use windows::{
-        core::HSTRING,
+        core::{Interface, HSTRING, PWSTR},
         Graphics::Imaging::BitmapDecoder,
         Media::{
             Control::{
@@ -85,14 +115,17 @@ mod platform_impl {
         Storage::{FileAccessMode, StorageFile, Streams::DataReader},
         Win32::{
             Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
-            Foundation::{BOOL, FILETIME, HANDLE, HGLOBAL, HWND, LPARAM, POINT, RECT, WPARAM},
+            Foundation::{
+                CloseHandle, BOOL, FILETIME, HANDLE, HGLOBAL, HWND, LPARAM, POINT, RECT, WPARAM,
+            },
             Graphics::Gdi::{
                 GetDC, GetMonitorInfoW, GetPixel, MonitorFromWindow, ReleaseDC, MONITORINFO,
                 MONITOR_DEFAULTTONEAREST,
             },
             Media::Audio::{
-                eConsole, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator,
-                MMDeviceEnumerator,
+                eConsole, eRender, AudioSessionStateActive, AudioSessionStateExpired,
+                Endpoints::IAudioEndpointVolume, IAudioSessionControl2, IAudioSessionManager2,
+                IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
             },
             NetworkManagement::{
                 IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2},
@@ -100,7 +133,8 @@ mod platform_impl {
             },
             System::{
                 Com::{
-                    CoCreateInstance, CoInitializeEx, CLSCTX_ALL, COINIT_MULTITHREADED, STGM_READ,
+                    CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL,
+                    COINIT_MULTITHREADED, STGM_READ,
                 },
                 DataExchange::{
                     CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
@@ -112,7 +146,11 @@ mod platform_impl {
                     ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SYSTEM_POWER_STATUS,
                 },
                 SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
-                Threading::{GetCurrentProcessId, GetCurrentThreadId, GetSystemTimes},
+                Threading::{
+                    GetCurrentProcessId, GetCurrentThreadId, GetSystemTimes, OpenProcess,
+                    QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+                    PROCESS_QUERY_LIMITED_INFORMATION,
+                },
             },
             UI::{
                 Input::KeyboardAndMouse::{
@@ -121,15 +159,18 @@ mod platform_impl {
                     MOD_NOREPEAT, MOD_SHIFT, MOUSEEVENTF_WHEEL, MOUSEINPUT,
                 },
                 WindowsAndMessaging::{
-                    GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowRect,
-                    GetWindowTextW, GetWindowThreadProcessId, PostThreadMessageW, MSG, WM_APP,
-                    WM_HOTKEY,
+                    GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowLongW,
+                    GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsWindow,
+                    PostThreadMessageW, SetWindowPos, GWL_EXSTYLE, HWND_NOTOPMOST, HWND_TOPMOST,
+                    MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WM_APP, WM_HOTKEY, WS_EX_TOPMOST,
                 },
             },
         },
     };
 
     static THUMB_CACHE: OnceLock<Mutex<(String, Option<String>)>> = OnceLock::new();
+    static LAST_EXTERNAL_WINDOW: OnceLock<Mutex<(isize, String)>> = OnceLock::new();
+    static PINNED_WINDOWS: OnceLock<Mutex<Vec<(isize, String)>>> = OnceLock::new();
     #[derive(Default)]
     struct SlowMetadataCache {
         tick: u32,
@@ -594,7 +635,7 @@ mod platform_impl {
         ensure_com();
         let mut pulse = WindowsSystemPulse::default();
 
-        // 1. Foreground Window Title (Smart Focus Watchdog & Optional Fullscreen Silence)
+        // 1. Foreground Window Title (Smart Focus Watchdog, Fullscreen & Last External Window)
         let hwnd = unsafe { GetForegroundWindow() };
         if !hwnd.0.is_null() {
             let mut buf = [0u16; 256];
@@ -603,6 +644,25 @@ mod platform_impl {
                 pulse.active_window_title = String::from_utf16_lossy(&buf[..len as usize]);
             }
             pulse.is_fullscreen_active = detect_fullscreen_app(hwnd);
+            if let Some(ext_title) = is_external_pinnable_window(hwnd) {
+                let lock = LAST_EXTERNAL_WINDOW.get_or_init(|| Mutex::new((0, String::new())));
+                if let Ok(mut guard) = lock.lock() {
+                    *guard = (hwnd.0 as isize, ext_title);
+                }
+            }
+        }
+
+        let pinned_lock = PINNED_WINDOWS.get_or_init(|| Mutex::new(Vec::new()));
+        if let Ok(mut guard) = pinned_lock.lock() {
+            guard.retain(|(raw_hwnd, _)| {
+                let target = HWND(*raw_hwnd as *mut _);
+                unsafe { IsWindow(target) }.as_bool()
+                    && (unsafe { GetWindowLongW(target, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST.0)
+                        != 0
+            });
+            if let Some((_, title)) = guard.last() {
+                pulse.pinned_window_title = title.clone();
+            }
         }
 
         let cache_lock = SLOW_METADATA_CACHE.get_or_init(|| Mutex::new(SlowMetadataCache::default()));
@@ -812,11 +872,12 @@ mod platform_impl {
     }
 
     fn apply_hotkeys(spec: &GlobalShortcutsSpec) {
-        let specs: [(i32, &str); 4] = [
+        let specs: [(i32, &str); 5] = [
             (1, &spec.toggle_island),
             (2, &spec.capture_region),
             (3, &spec.ocr_region),
             (4, &spec.quick_ai),
+            (5, &spec.pin_window),
         ];
         for (id, combo) in specs {
             unsafe {
@@ -871,6 +932,7 @@ mod platform_impl {
                         2 => on_action("capture_region"),
                         3 => on_action("ocr_region"),
                         4 => on_action("quick_ai"),
+                        5 => on_action("pin_window"),
                         _ => {}
                     }
                 }
@@ -1102,11 +1164,407 @@ mod platform_impl {
             .unwrap_or_default();
         Ok(fallback)
     }
+
+    fn is_external_pinnable_window(hwnd: HWND) -> Option<String> {
+        if hwnd.0.is_null() || !unsafe { IsWindow(hwnd) }.as_bool() {
+            return None;
+        }
+        let mut pid = 0u32;
+        unsafe {
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        }
+        if pid != 0 && pid == unsafe { GetCurrentProcessId() } {
+            return None;
+        }
+        let mut class_buf = [0u16; 128];
+        let class_len = unsafe { GetClassNameW(hwnd, &mut class_buf) };
+        if class_len > 0 {
+            let class_name = String::from_utf16_lossy(&class_buf[..class_len as usize]);
+            if matches!(
+                class_name.as_str(),
+                "Progman"
+                    | "WorkerW"
+                    | "Shell_TrayWnd"
+                    | "Shell_SecondaryTrayWnd"
+                    | "Windows.UI.Core.CoreWindow"
+                    | "NotifyIconOverflowWindow"
+                    | "TaskListThumbnailWnd"
+                    | "MultitaskingViewFrame"
+                    | "XamlExplorerHostIslandWindow"
+            ) {
+                return None;
+            }
+        }
+        let mut buf = [0u16; 256];
+        let len = unsafe { GetWindowTextW(hwnd, &mut buf) };
+        if len <= 0 {
+            return None;
+        }
+        let title = String::from_utf16_lossy(&buf[..len as usize]).trim().to_string();
+        if title.is_empty() {
+            None
+        } else {
+            Some(title)
+        }
+    }
+
+    pub fn toggle_pin_active_window_sync() -> Result<PinnedWindowResult, String> {
+        let fg = unsafe { GetForegroundWindow() };
+        let chosen = if let Some(title) = is_external_pinnable_window(fg) {
+            Some((fg, title))
+        } else if let Some(lock) = LAST_EXTERNAL_WINDOW.get() {
+            if let Ok(guard) = lock.lock() {
+                let candidate = HWND(guard.0 as *mut _);
+                is_external_pinnable_window(candidate).map(|t| (candidate, t))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let (target_hwnd, title) =
+            chosen.ok_or_else(|| "Tidak ada jendela aktif untuk di-pin".to_string())?;
+        let ex_style = unsafe { GetWindowLongW(target_hwnd, GWL_EXSTYLE) } as u32;
+        let currently_topmost = (ex_style & WS_EX_TOPMOST.0) != 0;
+        let next_pinned = !currently_topmost;
+
+        unsafe {
+            SetWindowPos(
+                target_hwnd,
+                if next_pinned {
+                    HWND_TOPMOST
+                } else {
+                    HWND_NOTOPMOST
+                },
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+        }
+        .map_err(|e| e.to_string())?;
+
+        let lock = PINNED_WINDOWS.get_or_init(|| Mutex::new(Vec::new()));
+        if let Ok(mut guard) = lock.lock() {
+            let raw = target_hwnd.0 as isize;
+            guard.retain(|(h, _)| *h != raw);
+            if next_pinned {
+                guard.push((raw, title.clone()));
+            }
+        }
+
+        Ok(PinnedWindowResult {
+            title,
+            pinned: next_pinned,
+        })
+    }
+
+    pub fn unpin_all_windows_sync() -> Result<usize, String> {
+        let lock = PINNED_WINDOWS.get_or_init(|| Mutex::new(Vec::new()));
+        let entries: Vec<(isize, String)> = if let Ok(mut guard) = lock.lock() {
+            std::mem::take(&mut *guard)
+        } else {
+            Vec::new()
+        };
+        let mut count = 0usize;
+        for (raw, _) in entries {
+            let target = HWND(raw as *mut _);
+            if unsafe { IsWindow(target) }.as_bool() {
+                if unsafe {
+                    SetWindowPos(
+                        target,
+                        HWND_NOTOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    )
+                }
+                .is_ok()
+                {
+                    count += 1;
+                }
+            }
+        }
+        Ok(count)
+    }
+
+    fn resolve_process_app_key_and_name(pid: u32, display_name: &str) -> Option<(String, String)> {
+        if pid == 0 || pid == unsafe { GetCurrentProcessId() } {
+            return None;
+        }
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+        let mut buf = [0u16; 512];
+        let mut len = buf.len() as u32;
+        let ok = unsafe {
+            QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len)
+        }
+        .is_ok();
+        unsafe {
+            let _ = CloseHandle(handle);
+        }
+        if !ok || len == 0 {
+            return None;
+        }
+        let full_path = String::from_utf16_lossy(&buf[..len as usize]);
+        let stem = std::path::Path::new(&full_path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .trim();
+        if stem.is_empty() {
+            return None;
+        }
+        let lower_key = stem.to_ascii_lowercase();
+        let friendly = match lower_key.as_str() {
+            "chrome" => "Google Chrome".to_string(),
+            "msedge" => "Microsoft Edge".to_string(),
+            "firefox" => "Firefox".to_string(),
+            "brave" => "Brave".to_string(),
+            "opera" => "Opera".to_string(),
+            "spotify" => "Spotify".to_string(),
+            "discord" => "Discord".to_string(),
+            "vlc" => "VLC Media Player".to_string(),
+            "code" => "VS Code".to_string(),
+            "whatsapp" => "WhatsApp".to_string(),
+            "telegram" => "Telegram".to_string(),
+            "obs64" | "obs32" => "OBS Studio".to_string(),
+            "zoom" => "Zoom".to_string(),
+            "ms-teams" | "teams" => "Microsoft Teams".to_string(),
+            "zen" => "Zen Browser".to_string(),
+            "wmplayer" | "microsoft.media.player" => "Media Player".to_string(),
+            _ => {
+                let clean_disp = display_name.trim();
+                if !clean_disp.is_empty() && !clean_disp.starts_with("@%") {
+                    clean_disp.to_string()
+                } else {
+                    let mut chars = stem.chars();
+                    match chars.next() {
+                        Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+                        None => stem.to_string(),
+                    }
+                }
+            }
+        };
+        Some((lower_key, friendly))
+    }
+
+    fn read_pwstr_and_free(pw: PWSTR) -> String {
+        if pw.0.is_null() {
+            return String::new();
+        }
+        let s = unsafe { pw.to_string() }.unwrap_or_default();
+        unsafe {
+            CoTaskMemFree(Some(pw.0 as *const _));
+        }
+        s
+    }
+
+    pub fn list_audio_sessions_sync() -> Vec<AudioAppSession> {
+        ensure_com();
+        let mut by_app: HashMap<String, AudioAppSession> = HashMap::new();
+
+        unsafe {
+            let Ok(enumerator) = CoCreateInstance::<_, IMMDeviceEnumerator>(
+                &MMDeviceEnumerator,
+                None,
+                CLSCTX_ALL,
+            ) else {
+                return Vec::new();
+            };
+            let Ok(device) = enumerator.GetDefaultAudioEndpoint(eRender, eConsole) else {
+                return Vec::new();
+            };
+            let Ok(mgr) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
+                return Vec::new();
+            };
+            let Ok(session_enum) = mgr.GetSessionEnumerator() else {
+                return Vec::new();
+            };
+            let count = session_enum.GetCount().unwrap_or(0);
+
+            for idx in 0..count {
+                let Ok(ctrl) = session_enum.GetSession(idx) else {
+                    continue;
+                };
+                let state = ctrl.GetState();
+                if state.as_ref().ok() == Some(&AudioSessionStateExpired) {
+                    continue;
+                }
+                let is_active = state.ok() == Some(AudioSessionStateActive);
+                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                    continue;
+                };
+                let Ok(pid) = ctrl2.GetProcessId() else {
+                    continue;
+                };
+                let disp = ctrl
+                    .GetDisplayName()
+                    .map(read_pwstr_and_free)
+                    .unwrap_or_default();
+                let Some((app_key, friendly_name)) = resolve_process_app_key_and_name(pid, &disp)
+                else {
+                    continue;
+                };
+                let Ok(vol_iface) = ctrl.cast::<ISimpleAudioVolume>() else {
+                    continue;
+                };
+                let scalar = vol_iface.GetMasterVolume().unwrap_or(1.0);
+                let muted = vol_iface.GetMute().map(|b| b.as_bool()).unwrap_or(false);
+                let vol_pct = (scalar.clamp(0.0, 1.0) * 100.0).round() as u8;
+
+                by_app
+                    .entry(app_key.clone())
+                    .and_modify(|existing| {
+                        if is_active && !existing.active {
+                            existing.volume = vol_pct;
+                            existing.muted = muted;
+                        }
+                        existing.active |= is_active;
+                    })
+                    .or_insert(AudioAppSession {
+                        id: app_key,
+                        name: friendly_name,
+                        pid,
+                        volume: vol_pct,
+                        muted,
+                        active: is_active,
+                    });
+            }
+        }
+
+        let mut list: Vec<AudioAppSession> = by_app.into_values().collect();
+        list.sort_by(|a, b| b.active.cmp(&a.active).then_with(|| a.name.cmp(&b.name)));
+        list
+    }
+
+    pub fn set_audio_session_volume_sync(app_id: &str, percent: u8) -> Result<u8, String> {
+        ensure_com();
+        let target_key = app_id.trim().to_ascii_lowercase();
+        let clamped = percent.min(100);
+        let scalar = (clamped as f32) / 100.0;
+        let mut updated = false;
+
+        unsafe {
+            let enumerator = CoCreateInstance::<_, IMMDeviceEnumerator>(
+                &MMDeviceEnumerator,
+                None,
+                CLSCTX_ALL,
+            )
+            .map_err(|e| e.to_string())?;
+            let device = enumerator
+                .GetDefaultAudioEndpoint(eRender, eConsole)
+                .map_err(|e| e.to_string())?;
+            let mgr = device
+                .Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)
+                .map_err(|e| e.to_string())?;
+            let session_enum = mgr.GetSessionEnumerator().map_err(|e| e.to_string())?;
+            let count = session_enum.GetCount().unwrap_or(0);
+
+            for idx in 0..count {
+                let Ok(ctrl) = session_enum.GetSession(idx) else {
+                    continue;
+                };
+                if ctrl.GetState().ok() == Some(AudioSessionStateExpired) {
+                    continue;
+                }
+                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                    continue;
+                };
+                let Ok(pid) = ctrl2.GetProcessId() else {
+                    continue;
+                };
+                let disp = ctrl
+                    .GetDisplayName()
+                    .map(read_pwstr_and_free)
+                    .unwrap_or_default();
+                let Some((app_key, _)) = resolve_process_app_key_and_name(pid, &disp) else {
+                    continue;
+                };
+                if app_key == target_key {
+                    if let Ok(vol_iface) = ctrl.cast::<ISimpleAudioVolume>() {
+                        if vol_iface.SetMasterVolume(scalar, std::ptr::null()).is_ok() {
+                            updated = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        if updated {
+            Ok(clamped)
+        } else {
+            Err("Sesi audio aplikasi tidak ditemukan".to_string())
+        }
+    }
+
+    pub fn set_audio_session_mute_sync(app_id: &str, muted: bool) -> Result<bool, String> {
+        ensure_com();
+        let target_key = app_id.trim().to_ascii_lowercase();
+        let mut updated = false;
+
+        unsafe {
+            let enumerator = CoCreateInstance::<_, IMMDeviceEnumerator>(
+                &MMDeviceEnumerator,
+                None,
+                CLSCTX_ALL,
+            )
+            .map_err(|e| e.to_string())?;
+            let device = enumerator
+                .GetDefaultAudioEndpoint(eRender, eConsole)
+                .map_err(|e| e.to_string())?;
+            let mgr = device
+                .Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)
+                .map_err(|e| e.to_string())?;
+            let session_enum = mgr.GetSessionEnumerator().map_err(|e| e.to_string())?;
+            let count = session_enum.GetCount().unwrap_or(0);
+
+            for idx in 0..count {
+                let Ok(ctrl) = session_enum.GetSession(idx) else {
+                    continue;
+                };
+                if ctrl.GetState().ok() == Some(AudioSessionStateExpired) {
+                    continue;
+                }
+                let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
+                    continue;
+                };
+                let Ok(pid) = ctrl2.GetProcessId() else {
+                    continue;
+                };
+                let disp = ctrl
+                    .GetDisplayName()
+                    .map(read_pwstr_and_free)
+                    .unwrap_or_default();
+                let Some((app_key, _)) = resolve_process_app_key_and_name(pid, &disp) else {
+                    continue;
+                };
+                if app_key == target_key {
+                    if let Ok(vol_iface) = ctrl.cast::<ISimpleAudioVolume>() {
+                        if vol_iface.SetMute(muted, std::ptr::null()).is_ok() {
+                            updated = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        if updated {
+            Ok(muted)
+        } else {
+            Err("Sesi audio aplikasi tidak ditemukan".to_string())
+        }
+    }
 }
 
 #[cfg(not(windows))]
 mod platform_impl {
-    use super::{ClipboardUpdate, WindowsMediaInfo, WindowsSystemPulse};
+    use super::{
+        AudioAppSession, ClipboardUpdate, PinnedWindowResult, WindowsMediaInfo, WindowsSystemPulse,
+    };
 
     pub fn get_media_session_sync() -> WindowsMediaInfo {
         WindowsMediaInfo::default()
@@ -1163,12 +1621,34 @@ mod platform_impl {
     pub fn recognize_image_ocr_sync(_image_path: &str) -> Result<String, String> {
         Err("Windows OCR hanya tersedia di Windows".to_string())
     }
+
+    pub fn toggle_pin_active_window_sync() -> Result<PinnedWindowResult, String> {
+        Err("Pin jendela hanya tersedia di Windows".to_string())
+    }
+
+    pub fn unpin_all_windows_sync() -> Result<usize, String> {
+        Ok(0)
+    }
+
+    pub fn list_audio_sessions_sync() -> Vec<AudioAppSession> {
+        Vec::new()
+    }
+
+    pub fn set_audio_session_volume_sync(_app_id: &str, percent: u8) -> Result<u8, String> {
+        Ok(percent.min(100))
+    }
+
+    pub fn set_audio_session_mute_sync(_app_id: &str, muted: bool) -> Result<bool, String> {
+        Ok(muted)
+    }
 }
 
 pub use platform_impl::{
     control_media_sync, get_keep_awake_sync, get_media_session_sync, get_system_pulse_sync,
-    get_system_volume_sync, pick_screen_color_sync, read_clipboard_if_changed_sync,
-    recognize_image_ocr_sync, scroll_os_sync, set_keep_awake_sync, set_system_volume_sync,
-    start_global_hotkey_listener, toggle_system_mute_sync, update_global_hotkeys_sync,
+    get_system_volume_sync, list_audio_sessions_sync, pick_screen_color_sync,
+    read_clipboard_if_changed_sync, recognize_image_ocr_sync, scroll_os_sync,
+    set_audio_session_mute_sync, set_audio_session_volume_sync, set_keep_awake_sync,
+    set_system_volume_sync, start_global_hotkey_listener, toggle_pin_active_window_sync,
+    toggle_system_mute_sync, unpin_all_windows_sync, update_global_hotkeys_sync,
     write_clipboard_text_sync,
 };

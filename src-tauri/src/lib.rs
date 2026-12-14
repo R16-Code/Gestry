@@ -13,11 +13,13 @@ use serde::{Deserialize, Serialize};
 use tauri_plugin_opener::OpenerExt;
 use win_media::{
     control_media_sync, get_keep_awake_sync, get_media_session_sync, get_system_pulse_sync,
-    get_system_volume_sync, pick_screen_color_sync, read_clipboard_if_changed_sync,
-    recognize_image_ocr_sync, scroll_os_sync, set_keep_awake_sync, set_system_volume_sync,
-    start_global_hotkey_listener, toggle_system_mute_sync, update_global_hotkeys_sync,
-    write_clipboard_text_sync, ClipboardUpdate, GlobalShortcutsSpec, WindowsMediaInfo,
-    WindowsSystemPulse,
+    get_system_volume_sync, list_audio_sessions_sync, pick_screen_color_sync,
+    read_clipboard_if_changed_sync, recognize_image_ocr_sync, scroll_os_sync,
+    set_audio_session_mute_sync, set_audio_session_volume_sync, set_keep_awake_sync,
+    set_system_volume_sync, start_global_hotkey_listener, toggle_pin_active_window_sync,
+    toggle_system_mute_sync, unpin_all_windows_sync, update_global_hotkeys_sync,
+    write_clipboard_text_sync, AudioAppSession, ClipboardUpdate, GlobalShortcutsSpec,
+    PinnedWindowResult, WindowsMediaInfo, WindowsSystemPulse,
 };
 
 const DASHBOARD_DEFAULT_W: f64 = 960.0;
@@ -1475,6 +1477,41 @@ fn set_island_visible(app: AppHandle, visible: bool) -> Result<bool, String> {
     Ok(false)
 }
 
+#[tauri::command]
+async fn list_audio_sessions() -> Vec<AudioAppSession> {
+    tauri::async_runtime::spawn_blocking(list_audio_sessions_sync)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn set_audio_session_volume(app_id: String, percent: u8) -> Result<u8, String> {
+    tauri::async_runtime::spawn_blocking(move || set_audio_session_volume_sync(&app_id, percent))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn set_audio_session_mute(app_id: String, muted: bool) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || set_audio_session_mute_sync(&app_id, muted))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn toggle_pin_active_window() -> Result<PinnedWindowResult, String> {
+    tauri::async_runtime::spawn_blocking(toggle_pin_active_window_sync)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn unpin_all_windows() -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(unpin_all_windows_sync)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -1497,7 +1534,7 @@ pub fn run() {
                 "toggle_island" => {
                     let _ = toggle_island(hotkey_app.clone());
                 }
-                "capture_region" | "ocr_region" => {
+                "capture_region" | "ocr_region" | "pin_window" => {
                     let _ = hotkey_app.emit("gestry://global-shortcut", action);
                 }
                 "quick_ai" => {
@@ -1597,6 +1634,11 @@ pub fn run() {
             get_windows_volume,
             set_windows_volume,
             toggle_windows_mute,
+            list_audio_sessions,
+            set_audio_session_volume,
+            set_audio_session_mute,
+            toggle_pin_active_window,
+            unpin_all_windows,
             scroll_windows_os,
             open_external_target,
             inspect_dropped_file,

@@ -282,6 +282,9 @@ export function IslandWindowApp() {
           emitIslandAction({ type: 'ask_ai_clipboard', text });
           showDashboardWindow();
         }}
+        onStartFocusMinutes={(minutes) => emitIslandAction({ type: 'start_focus_minutes', minutes })}
+        onTogglePinWindow={() => emitIslandAction({ type: 'toggle_pin_window' })}
+        onUnpinAllWindows={() => emitIslandAction({ type: 'unpin_all_windows' })}
         onNotifyIsland={(label, tone) => emitIslandAction({ type: 'notify_island', label, tone })}
       />
     </div>
