@@ -313,6 +313,45 @@ export default function App() {
                 </div>
               )}
             </div>
+
+            {RELEASE_CONFIG.demoVideoVersion !== RELEASE_CONFIG.version &&
+              RELEASE_CONFIG.updatesSinceDemoVideo.length > 0 && (
+                <div className="max-w-4xl mx-auto rounded-[6px] border border-[#2C2C27] bg-[#121210] p-5 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#22221E]">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 rounded-[4px] border border-[#FFB800]/50 bg-[#2B2109] text-[#FFB800]">
+                        VIDEO DIREKAM DI v{RELEASE_CONFIG.demoVideoVersion}
+                      </span>
+                      <h3 className="text-sm font-extrabold tracking-tight text-[#F5F2EB]">
+                        Pembaruan Baru di v{RELEASE_CONFIG.version}
+                      </h3>
+                    </div>
+
+                    <a
+                      href={`${RELEASE_CONFIG.githubRepoUrl}/releases/latest`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-mono-num text-[11px] font-bold text-[#D4FF00] hover:underline shrink-0"
+                    >
+                      Changelog Lengkap
+                    </a>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    {RELEASE_CONFIG.updatesSinceDemoVideo.map((item) => (
+                      <div
+                        key={item.title}
+                        className="rounded-[5px] border border-[#242420] bg-[#0B0B0A] p-3 space-y-1"
+                      >
+                        <p className="font-bold text-[#F5F2EB]">{item.title}</p>
+                        <p className="text-[11px] text-[#B5B0A4] leading-relaxed">
+                          {item.detail}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
           </div>
         </section>
 
