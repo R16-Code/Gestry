@@ -18,7 +18,7 @@
 
 ---
 
-**Gestry** adalah aplikasi pendamping desktop ringan (`2.49 MB`) bergaya **Dark Neo-Brutalist** yang menghadirkan **Dynamic Island 5-tab adaptif** di layar Windows Anda. Atur media dan **Volume Mixer per Aplikasi** langsung dari Island, kunci jendela aktif selalu di atas (**Pin Always-on-Top** `Alt+Shift+T`), jalankan **Quick Command Palette lokal (0 ms · 0 token)** via `Alt+Shift+Q`, pantau **Tren Aktivitas 7 Hari & Streak Fokus**, gunakan **Auto-Yield Kamera saat Rapat** + **Mode Auto-Senyap Fullscreen** opsional, tangkap **Capture Area & Windows Native OCR**, nyalakan pengingat istirahat mata 20-20-20 & minum air, serta kelola file via drag-and-drop—dengan pemrosesan kamera & OCR **100% lokal** dan optimasi RAM + baterai.
+**Gestry** adalah aplikasi pendamping desktop ringan (`2.49 MB`) bergaya **Dark Neo-Brutalist** yang menghadirkan **Dynamic Island 5-tab adaptif** di layar Windows Anda. Atur media dan **Volume Mixer per Aplikasi** langsung dari Island, kunci jendela aktif selalu di atas (**Pin Always-on-Top** `Alt+Shift+T`), jalankan **Quick Command Palette lokal (0 ms · 0 token)** via `Alt+Shift+Q`, telusuri **Riwayat Aktivitas 14 Hari** dengan filter kategori, gunakan **Auto-Yield Kamera saat Rapat** + **Mode Auto-Senyap Fullscreen** opsional, tangkap **Capture Area & Windows Native OCR**, nyalakan pengingat istirahat mata 20-20-20 & minum air, serta kelola file via drag-and-drop—dengan pemrosesan kamera & OCR **100% lokal** dan optimasi RAM + baterai.
 
 ---
 
@@ -39,7 +39,7 @@
 | Fitur | Ringkasan Kemampuan |
 | :--- | :--- |
 | **Dynamic Island 2.0 (Living Standby)** | Kapsul *always-on-top* dengan **3 Gaya Mata (`Neo Block`, `Soft Pill`, `Cyber Visor`)**, quick actions saat hover (Kamera, Capture, AI), **Global Shortcut Kustom** (`Alt+G`, `Alt+Shift+S`, `Alt+Shift+O`, `Alt+Shift+Q`, `Alt+Shift+T`), **Mode Auto-Senyap Fullscreen** opsional, auto-collapse, Multi-Monitor, 5 Tema Aksen, dan **5 tab** (**Utama**, **Timer**, **AI**, **Shelf**, **Tools**). |
-| **Mode Aktivitas, Auto-Yield & Pin Jendela** | Preset peluncur banyak aplikasi via `shell:AppsFolder`, **Pin Jendela Always-on-Top** (`Alt+Shift+T`), **Auto-Yield Kamera saat Rapat** (lepas kamera otomatis saat Zoom/Meet/Teams/OBS memakai webcam), **Grafik Aktivitas 7 Hari & Streak Fokus** di tab Riwayat, dan **Backup/Restore `.json`**. |
+| **Mode Aktivitas, Auto-Yield & Pin Jendela** | Preset peluncur banyak aplikasi via `shell:AppsFolder`, **Pin Jendela Always-on-Top** (`Alt+Shift+T`), **Auto-Yield Kamera saat Rapat** (lepas kamera otomatis saat Zoom/Meet/Teams/OBS memakai webcam), **Riwayat Aktivitas 14 Hari & Filter Kategori**, dan **Backup/Restore `.json`**. |
 | **Kontrol Gestur Udara** | Ditenagai **MediaPipe** lokal (*lazy-loaded* hanya saat kamera aktif): jepit ibu jari-telunjuk lalu naik-turunkan tangan untuk mengatur volume speaker Windows (*Core Audio*), plus pemetaan bebas telapak terbuka, geser kiri/kanan, dan pose `1–4` jari. |
 | **Monitor 2×2, Mixer per Aplikasi & Hemat Daya** | **Grid monitor 2×2**, **Per-App Volume Mixer** native (`ISimpleAudioVolume` untuk atur volume & mute tiap aplikasi), Album Art SMTC, **Adaptive Polling + Rust COM Caching** untuk hemat CPU/RAM/baterai, Auto-Start Windows, dan **GitHub Release Update Checker**. |
 | **Timer, 20-20-20, Minum & Watchdog** | Hitung mundur Timer Fokus, **Pengingat Istirahat Mata (20-20-20 custom)**, **Pengingat Minum Air custom**, **Pengingat Jam harian**, Focus Watchdog anti-distraksi, serta **Peek Guard** anti-intip. |

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import type { DailyLog } from '../core/types';
+import { useEffect, useMemo, useState } from 'react';
+import type { ActionLogEntry, DailyLog } from '../core/types';
 
 interface HistoryViewProps {
   todayLog: DailyLog;
@@ -7,16 +7,15 @@ interface HistoryViewProps {
   onResetLogs: () => void;
 }
 
-type ChartMetric = 'active' | 'focus' | 'gestures' | 'ai';
+type LogCategory = 'all' | 'gesture' | 'ai' | 'focus' | 'system';
 
-const WEEKDAY_SHORT = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'] as const;
-
-function toLocalDateKey(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
+const CATEGORY_TABS: { id: LogCategory; label: string }[] = [
+  { id: 'all', label: 'Semua' },
+  { id: 'gesture', label: 'Gestur' },
+  { id: 'ai', label: 'AI' },
+  { id: 'focus', label: 'Fokus' },
+  { id: 'system', label: 'Sistem' },
+];
 
 function formatDuration(totalSec: number): string {
   if (totalSec < 60) return `${totalSec} detik`;
@@ -26,112 +25,97 @@ function formatDuration(totalSec: number): string {
   return `${hours}j ${mins}m`;
 }
 
+function getYesterdayKey(): string {
+  const now = new Date();
+  const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  return `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`;
+}
+
+function formatDayPill(dateKey: string, todayKey: string, yesterdayKey: string): string {
+  if (dateKey === todayKey) return 'Hari ini';
+  if (dateKey === yesterdayKey) return 'Kemarin';
+  const parts = dateKey.split('-');
+  if (parts.length === 3) return `${parts[2]}/${parts[1]}`;
+  return dateKey;
+}
+
+function classifyAction(entry: ActionLogEntry): Exclude<LogCategory, 'all'> {
+  const text = `${entry.title} ${entry.detail}`.toLowerCase();
+  if (
+    text.includes('gestur') ||
+    text.includes('swipe') ||
+    text.includes('jari') ||
+    text.includes('telapak')
+  ) {
+    return 'gesture';
+  }
+  if (text.includes('perintah ai') || text.includes('tanya ai') || /\bai\b/.test(text)) {
+    return 'ai';
+  }
+  if (
+    text.includes('fokus') ||
+    text.includes('pengingat') ||
+    text.includes('istirahat') ||
+    text.includes('minum')
+  ) {
+    return 'focus';
+  }
+  return 'system';
+}
+
 export function HistoryView({ todayLog, recentLogs, onResetLogs }: HistoryViewProps) {
   const [confirmReset, setConfirmReset] = useState(false);
-  const [metric, setMetric] = useState<ChartMetric>('focus');
+  const [selectedDateKey, setSelectedDateKey] = useState(todayLog.dateKey);
+  const [category, setCategory] = useState<LogCategory>('all');
+  const [searchQuery, setSearchQuery] = useState('');
 
-  const { last7Days, focusStreak, activeStreak, totals } = useMemo(() => {
+  const availableLogs = useMemo(() => {
     const byDate = new Map<string, DailyLog>();
     for (const log of recentLogs) {
       byDate.set(log.dateKey, log);
     }
     byDate.set(todayLog.dateKey, todayLog);
-
-    const days: {
-      dateKey: string;
-      dayLabel: string;
-      dateShort: string;
-      isToday: boolean;
-      activeMin: number;
-      focus: number;
-      gestures: number;
-      ai: number;
-    }[] = [];
-
-    const now = new Date();
-    for (let offset = 6; offset >= 0; offset -= 1) {
-      const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
-      const key = toLocalDateKey(d);
-      const entry = byDate.get(key);
-      days.push({
-        dateKey: key,
-        dayLabel: WEEKDAY_SHORT[d.getDay()],
-        dateShort: `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`,
-        isToday: key === todayLog.dateKey,
-        activeMin: Math.round((entry?.activeSeconds ?? 0) / 60),
-        focus: entry?.focusSessionsCompleted ?? 0,
-        gestures: entry?.gesturesTriggered ?? 0,
-        ai: entry?.aiCommandsRun ?? 0,
-      });
-    }
-
-    const computeStreak = (pred: (log: DailyLog) => boolean): number => {
-      let streak = 0;
-      for (let offset = 0; offset < 14; offset += 1) {
-        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
-        const entry = byDate.get(toLocalDateKey(d));
-        if (entry && pred(entry)) {
-          streak += 1;
-        } else if (offset === 0) {
-          // Allow streak from yesterday if today hasn't recorded yet
-          continue;
-        } else {
-          break;
-        }
-      }
-      return streak;
-    };
-
-    const fStreak = computeStreak((l) => l.focusSessionsCompleted > 0);
-    const aStreak = computeStreak(
-      (l) =>
-        l.activeSeconds >= 60 ||
-        l.focusSessionsCompleted > 0 ||
-        l.gesturesTriggered > 0 ||
-        l.aiCommandsRun > 0
-    );
-
-    const sum = days.reduce(
-      (acc, d) => ({
-        activeMin: acc.activeMin + d.activeMin,
-        focus: acc.focus + d.focus,
-        gestures: acc.gestures + d.gestures,
-        ai: acc.ai + d.ai,
-      }),
-      { activeMin: 0, focus: 0, gestures: 0, ai: 0 }
-    );
-
-    return {
-      last7Days: days,
-      focusStreak: fStreak,
-      activeStreak: aStreak,
-      totals: sum,
-    };
+    return Array.from(byDate.values())
+      .sort((a, b) => b.dateKey.localeCompare(a.dateKey))
+      .slice(0, 14);
   }, [recentLogs, todayLog]);
 
-  const metricValues = last7Days.map((d) =>
-    metric === 'active'
-      ? d.activeMin
-      : metric === 'focus'
-        ? d.focus
-        : metric === 'gestures'
-          ? d.gestures
-          : d.ai
-  );
-  const maxVal = Math.max(1, ...metricValues);
+  useEffect(() => {
+    if (!availableLogs.some((l) => l.dateKey === selectedDateKey)) {
+      setSelectedDateKey(todayLog.dateKey);
+    }
+  }, [availableLogs, selectedDateKey, todayLog.dateKey]);
+
+  const selectedLog =
+    availableLogs.find((l) => l.dateKey === selectedDateKey) ?? todayLog;
+  const yesterdayKey = getYesterdayKey();
+
+  const filteredActions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return selectedLog.recentActions.filter((entry) => {
+      if (category !== 'all' && classifyAction(entry) !== category) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        entry.title.toLowerCase().includes(q) ||
+        entry.detail.toLowerCase().includes(q)
+      );
+    });
+  }, [category, searchQuery, selectedLog.recentActions]);
 
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#22221E]">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold tracking-tight">Riwayat &amp; Statistik</h1>
+            <h1 className="text-xl font-bold tracking-tight">Riwayat Aktivitas</h1>
             <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 rounded-[4px] border border-[#2E2E29] bg-[#0B0B0A] text-[var(--accent)]">
-              {todayLog.dateKey}
+              {selectedLog.dateKey}
             </span>
           </div>
           <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-            Ringkasan sesi kamera, tren 7 hari terakhir, streak fokus, dan catatan aktivitas lokal.
+            Ringkasan sesi kamera, gestur, perintah AI, dan catatan aktivitas lokal hingga 14 hari.
           </p>
         </div>
 
@@ -149,6 +133,7 @@ export function HistoryView({ todayLog, recentLogs, onResetLogs }: HistoryViewPr
               type="button"
               onClick={() => {
                 onResetLogs();
+                setSelectedDateKey(todayLog.dateKey);
                 setConfirmReset(false);
               }}
               className="min-h-[34px] px-3.5 py-1.5 rounded-[6px] border border-[var(--danger)] bg-[#23100C] text-xs font-bold text-[var(--danger)] cursor-pointer"
@@ -166,67 +151,76 @@ export function HistoryView({ todayLog, recentLogs, onResetLogs }: HistoryViewPr
         )}
       </header>
 
+      {availableLogs.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {availableLogs.map((log) => {
+            const active = log.dateKey === selectedLog.dateKey;
+            return (
+              <button
+                key={log.dateKey}
+                type="button"
+                onClick={() => setSelectedDateKey(log.dateKey)}
+                className={`min-h-[28px] px-2.5 py-1 rounded-[5px] border font-mono-num text-[11px] font-bold cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
+                    : 'bg-[#0E0E0C] border-[#262622] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[#4A4940]'
+                }`}
+              >
+                {formatDayPill(log.dateKey, todayLog.dateKey, yesterdayKey)}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
         <div className="brutal-panel p-4">
           <p className="text-[var(--ink-muted)]">Kamera aktif</p>
           <p className="font-mono-num text-lg font-bold mt-1 text-[var(--ink)]">
-            {formatDuration(todayLog.activeSeconds)}
+            {formatDuration(selectedLog.activeSeconds)}
           </p>
         </div>
         <div className="brutal-panel p-4">
           <p className="text-[var(--ink-muted)]">Gestur dijalankan</p>
           <p className="font-mono-num text-lg font-bold mt-1 text-[var(--accent)]">
-            {todayLog.gesturesTriggered} aksi
+            {selectedLog.gesturesTriggered} aksi
           </p>
         </div>
         <div className="brutal-panel p-4">
           <p className="text-[var(--ink-muted)]">Perintah AI</p>
           <p className="font-mono-num text-lg font-bold mt-1 text-[var(--good)]">
-            {todayLog.aiCommandsRun} kali
+            {selectedLog.aiCommandsRun} kali
           </p>
         </div>
         <div className="brutal-panel p-4">
           <p className="text-[var(--ink-muted)]">Sesi Fokus / Peek</p>
           <p className="font-mono-num text-lg font-bold mt-1 text-[#FFB800]">
-            {todayLog.focusSessionsCompleted} fokus · {todayLog.peekAlertsTriggered} intip
+            {selectedLog.focusSessionsCompleted} fokus · {selectedLog.peekAlertsTriggered} intip
           </p>
         </div>
       </section>
 
-      {/* 7-Day Activity Bar Chart & Focus Streak */}
       <section className="brutal-panel p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-bold">Tren Aktivitas 7 Hari</h2>
-              <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 rounded-[4px] border border-[var(--good)]/40 bg-[var(--good-soft)] text-[var(--good)]">
-                Streak Fokus: {focusStreak} hari
-              </span>
-              <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 rounded-[4px] border border-[#2E2E29] bg-[#0B0B0A] text-[var(--ink-muted)]">
-                Aktif: {activeStreak} hari
-              </span>
-            </div>
-            <p className="text-[11px] text-[var(--ink-muted)] mt-0.5 font-mono-num">
-              Total 7 hari: {totals.focus} sesi fokus · {totals.activeMin} mnt kamera ·{' '}
-              {totals.gestures} gestur · {totals.ai} perintah AI
-            </p>
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-bold">
+              {selectedLog.dateKey === todayLog.dateKey
+                ? 'Aktivitas Hari Ini'
+                : `Aktivitas ${selectedLog.dateKey}`}
+            </h2>
+            <span className="font-mono-num text-[11px] font-semibold px-2 py-0.5 rounded-[4px] border border-[#262622] bg-[#0B0B0A] text-[var(--ink-muted)]">
+              {filteredActions.length} catatan
+            </span>
           </div>
 
-          <div className="flex flex-wrap gap-1 rounded-[6px] border border-[#2A2A25] bg-[#0B0B0A] p-0.5">
-            {(
-              [
-                { id: 'focus', label: 'Fokus' },
-                { id: 'active', label: 'Kamera (m)' },
-                { id: 'gestures', label: 'Gestur' },
-                { id: 'ai', label: 'AI' },
-              ] as const
-            ).map((tab) => (
+          <div className="flex flex-wrap items-center gap-1 rounded-[6px] border border-[#2A2A25] bg-[#0B0B0A] p-0.5">
+            {CATEGORY_TABS.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => setMetric(tab.id)}
+                onClick={() => setCategory(tab.id)}
                 className={`px-2.5 py-1 rounded-[4px] text-[10px] font-bold cursor-pointer transition-colors ${
-                  metric === tab.id
+                  category === tab.id
                     ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                     : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                 }`}
@@ -237,67 +231,28 @@ export function HistoryView({ todayLog, recentLogs, onResetLogs }: HistoryViewPr
           </div>
         </div>
 
-        <div className="grid grid-cols-7 gap-2 pt-2 items-end h-36 rounded-[8px] border border-[#22221E] bg-[#0B0B0A] px-3 pb-3">
-          {last7Days.map((day, idx) => {
-            const val = metricValues[idx];
-            const pct = val === 0 ? 6 : Math.max(12, Math.round((val / maxVal) * 100));
-            return (
-              <div
-                key={day.dateKey}
-                className="h-full flex flex-col items-center justify-end gap-1.5"
-                title={`${day.dayLabel} ${day.dateShort}: ${val}`}
-              >
-                <span className="font-mono-num text-[10px] font-bold text-[var(--ink-muted)]">
-                  {val}
-                </span>
-                <div className="w-full max-w-[34px] flex-1 flex items-end">
-                  <div
-                    className={`w-full rounded-t-[4px] transition-[height] duration-300 ${
-                      day.isToday
-                        ? 'bg-[var(--accent)]'
-                        : val > 0
-                          ? 'bg-[#39FF88]/75'
-                          : 'bg-[#22221E]'
-                    }`}
-                    style={{ height: `${pct}%` }}
-                  />
-                </div>
-                <div className="text-center leading-tight">
-                  <span
-                    className={`block font-mono-num text-[10px] font-bold ${
-                      day.isToday ? 'text-[var(--accent)]' : 'text-[var(--ink)]'
-                    }`}
-                  >
-                    {day.isToday ? 'Hari ini' : day.dayLabel}
-                  </span>
-                  <span className="block font-mono-num text-[9px] text-[#7F7B71]">
-                    {day.dateShort}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          placeholder="Cari aktivitas atau detail aksi..."
+          className="w-full rounded-[6px] border border-[#32322C] focus:border-[var(--accent)] bg-[#0B0B0A] px-3 py-1.5 text-xs text-[var(--ink)] placeholder:text-[#6D695F]"
+        />
 
-      <section className="brutal-panel p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-bold">Aktivitas Hari Ini</h2>
-          <span className="font-mono-num text-[11px] font-semibold px-2 py-0.5 rounded-[4px] border border-[#262622] bg-[#0B0B0A] text-[var(--ink-muted)]">
-            {todayLog.recentActions.length} catatan
-          </span>
-        </div>
-
-        {todayLog.recentActions.length === 0 ? (
+        {filteredActions.length === 0 ? (
           <div className="rounded-[8px] border border-dashed border-[#2A2A24] bg-[#0B0B0A] px-4 py-8 text-center">
-            <p className="text-xs font-semibold text-[var(--ink)]">Belum ada aktivitas tercatat hari ini</p>
+            <p className="text-xs font-semibold text-[var(--ink)]">
+              {selectedLog.recentActions.length === 0
+                ? 'Belum ada aktivitas tercatat pada tanggal ini'
+                : 'Tidak ada aktivitas yang cocok dengan filter'}
+            </p>
             <p className="mt-1 text-[11px] text-[var(--ink-muted)]">
-              Gestur tangan, Quick Capture, Peek Guard, dan perintah AI akan muncul di sini.
+              Gestur tangan, Quick Capture, Pin Jendela, Peek Guard, dan perintah AI akan muncul di sini.
             </p>
           </div>
         ) : (
           <ul className="divide-y divide-[#22221E] max-h-[460px] overflow-y-auto pr-1">
-            {todayLog.recentActions.slice(0, 20).map((entry) => (
+            {filteredActions.slice(0, 20).map((entry) => (
               <li key={entry.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
                 <div className="min-w-0">
                   <p className="font-semibold text-[var(--ink)] truncate">{entry.title}</p>

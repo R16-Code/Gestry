@@ -10,7 +10,7 @@ import type {
   MonitorInfo,
   UserSettings,
 } from '../core/types';
-import { APP_VERSION, type UpdateCheckResult } from '../core/updater';
+import { APP_VERSION, compareSemver, type UpdateCheckResult } from '../core/updater';
 import {
   getWindowsAutostart,
   isTauriRuntime,
@@ -1248,7 +1248,10 @@ export function SettingsView({
                     {updateInfo.status === 'update_available'
                       ? `Pembaruan tersedia: v${updateInfo.latestVersion} (${updateInfo.releaseName})`
                       : updateInfo.status === 'up_to_date'
-                        ? `Sudah menggunakan versi terbaru (v${updateInfo.latestVersion ?? APP_VERSION})`
+                        ? updateInfo.latestVersion &&
+                          compareSemver(updateInfo.latestVersion, APP_VERSION) < 0
+                          ? `Versi terpasang v${APP_VERSION} lebih baru dari rilis publik (v${updateInfo.latestVersion})`
+                          : `Sudah menggunakan versi terbaru (v${APP_VERSION})`
                         : updateInfo.errorMessage ?? 'Gagal memeriksa pembaruan'}
                   </span>
                   <span className="font-mono-num text-[10px] text-[var(--ink-muted)]">

@@ -423,7 +423,7 @@ export default function App() {
                   </span>
                 </div>
                 <p className="text-xs text-[#B5B0A4] leading-relaxed">
-                  Grid monitor 2×2 + Per-App Volume Mixer (ISimpleAudioVolume), Album Art SMTC, Adaptive Polling hemat baterai, Backup .json, Grafik Riwayat 7 Hari &amp; Streak Fokus.
+                  Grid monitor 2×2 + Per-App Volume Mixer (ISimpleAudioVolume), Album Art SMTC, Adaptive Polling hemat baterai, Backup .json, dan Riwayat Aktivitas 14 Hari.
                 </p>
               </div>
 
