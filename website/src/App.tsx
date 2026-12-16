@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AppleIcon,
   CheckIcon,
@@ -122,8 +122,21 @@ function PreviewNotchEyes({
 
 export default function App() {
   const [scene, setScene] = useState<PreviewScene>('media');
+  const [showUpdateModal, setShowUpdateModal] = useState(false);
 
   const activeScene = PREVIEW_SCENES[scene];
+  const hasDemoUpdates =
+    RELEASE_CONFIG.demoVideoVersion !== RELEASE_CONFIG.version &&
+    RELEASE_CONFIG.updatesSinceDemoVideo.length > 0;
+
+  useEffect(() => {
+    if (!showUpdateModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowUpdateModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showUpdateModal]);
 
   return (
     <div className="min-h-screen bg-[#0B0B0A] text-[#F5F2EB] flex flex-col">
@@ -314,44 +327,26 @@ export default function App() {
               )}
             </div>
 
-            {RELEASE_CONFIG.demoVideoVersion !== RELEASE_CONFIG.version &&
-              RELEASE_CONFIG.updatesSinceDemoVideo.length > 0 && (
-                <div className="max-w-4xl mx-auto rounded-[6px] border border-[#2C2C27] bg-[#121210] p-5 space-y-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#22221E]">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 rounded-[4px] border border-[#FFB800]/50 bg-[#2B2109] text-[#FFB800]">
-                        VIDEO DIREKAM DI v{RELEASE_CONFIG.demoVideoVersion}
-                      </span>
-                      <h3 className="text-sm font-extrabold tracking-tight text-[#F5F2EB]">
-                        Pembaruan Baru di v{RELEASE_CONFIG.version}
-                      </h3>
-                    </div>
-
-                    <a
-                      href={`${RELEASE_CONFIG.githubRepoUrl}/releases/latest`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-mono-num text-[11px] font-bold text-[#D4FF00] hover:underline shrink-0"
-                    >
-                      Changelog Lengkap
-                    </a>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                    {RELEASE_CONFIG.updatesSinceDemoVideo.map((item) => (
-                      <div
-                        key={item.title}
-                        className="rounded-[5px] border border-[#242420] bg-[#0B0B0A] p-3 space-y-1"
-                      >
-                        <p className="font-bold text-[#F5F2EB]">{item.title}</p>
-                        <p className="text-[11px] text-[#B5B0A4] leading-relaxed">
-                          {item.detail}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
+            {hasDemoUpdates && (
+              <div className="max-w-4xl mx-auto rounded-[6px] border border-[#2C2C27] bg-[#121210] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                  <span className="font-mono-num text-[10px] font-bold px-2 py-0.5 rounded-[4px] border border-[#FFB800]/50 bg-[#2B2109] text-[#FFB800]">
+                    VIDEO v{RELEASE_CONFIG.demoVideoVersion}
+                  </span>
+                  <span className="text-[#B5B0A4]">
+                    Video demo direkam sebelum rilis v{RELEASE_CONFIG.version}.
+                  </span>
                 </div>
-              )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowUpdateModal(true)}
+                  className="brutal-btn min-h-[34px] px-3.5 py-1.5 rounded-[4px] bg-[#181815] hover:border-[#D4FF00] hover:text-[#D4FF00] text-xs font-bold cursor-pointer shrink-0 transition-colors"
+                >
+                  Lihat Pembaruan v{RELEASE_CONFIG.version}
+                </button>
+              </div>
+            )}
           </div>
         </section>
 
@@ -673,6 +668,73 @@ export default function App() {
           </div>
         </div>
       </footer>
+
+      {showUpdateModal && hasDemoUpdates && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="demo-update-modal-title"
+          onClick={() => setShowUpdateModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-[2px] p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xl brutal-box bg-[#121210] p-5 space-y-4"
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-[#242420]">
+              <div>
+                <h3
+                  id="demo-update-modal-title"
+                  className="text-base font-extrabold tracking-tight text-[#F5F2EB]"
+                >
+                  Pembaruan Baru di v{RELEASE_CONFIG.version}
+                </h3>
+                <p className="text-xs text-[#B5B0A4] mt-0.5">
+                  Fitur yang ditambahkan setelah video demo v{RELEASE_CONFIG.demoVideoVersion} dibuat.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowUpdateModal(false)}
+                aria-label="Tutup dialog pembaruan"
+                className="w-8 h-8 rounded-[4px] border border-[#32322C] bg-[#0B0B0A] hover:border-[#F2EFE9] text-sm font-extrabold text-[#F5F2EB] inline-flex items-center justify-center cursor-pointer shrink-0"
+              >
+                ×
+              </button>
+            </div>
+
+            <ul className="max-h-[58vh] overflow-y-auto space-y-2.5 pr-1 text-xs">
+              {RELEASE_CONFIG.updatesSinceDemoVideo.map((item) => (
+                <li
+                  key={item.title}
+                  className="rounded-[5px] border border-[#242420] bg-[#0B0B0A] p-3.5 space-y-1"
+                >
+                  <p className="font-bold text-[#F5F2EB]">{item.title}</p>
+                  <p className="text-[11px] text-[#B5B0A4] leading-relaxed">{item.detail}</p>
+                </li>
+              ))}
+            </ul>
+
+            <div className="pt-3 border-t border-[#242420] flex flex-wrap items-center justify-between gap-3">
+              <a
+                href={`${RELEASE_CONFIG.githubRepoUrl}/releases/latest`}
+                target="_blank"
+                rel="noreferrer"
+                className="font-mono-num text-xs font-bold text-[#D4FF00] hover:underline"
+              >
+                Changelog Lengkap di GitHub Releases
+              </a>
+              <button
+                type="button"
+                onClick={() => setShowUpdateModal(false)}
+                className="brutal-btn min-h-[34px] px-4 py-1.5 rounded-[4px] bg-[#181815] text-xs font-bold cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
